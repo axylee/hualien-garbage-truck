@@ -225,7 +225,7 @@
     baseLayer.addTo(map);
     baseLayer.bringToBack();
     if (def.overlayUrl) {
-      baseOverlay = L.tileLayer(def.overlayUrl, { maxZoom: 20, maxNativeZoom: def.maxNativeZoom || 19, zIndex: 2 });
+      baseOverlay = L.tileLayer(def.overlayUrl, { maxZoom: 20, maxNativeZoom: def.maxNativeZoom || 19, zIndex: 2, opacity: def.overlayOpacity ?? 1 });
       baseOverlay.addTo(map);
     }
     baseId = def.id;

@@ -40,10 +40,12 @@ window.APP_CONFIG = {
     },
     {
       // 沒有免金鑰的深色圖磚可用,所以拿電子地圖用 CSS 反相(樣式在 style.css 的 .tiles-dark)
-      id: 'dark', name: '深色', note: '電子地圖(無等高線)反相',
+      id: 'dark', name: '深色', note: '深色電子地圖+道路',
       url: 'https://wmts.nlsc.gov.tw/wmts/EMAP6/default/GoogleMapsCompatible/{z}/{y}/{x}', // EMAP6 = 不含等高線的電子地圖
       attribution: '&copy; <a href="https://maps.nlsc.gov.tw/">內政部國土測繪中心</a>',
       className: 'tiles-dark',
+      overlayUrl: 'https://wmts.nlsc.gov.tw/wmts/ROAD/default/GoogleMapsCompatible/{z}/{y}/{x}', // 淺色道路線,疊上去才看得清楚
+      overlayOpacity: 0.75,
     },
   ],
   defaultBaseMap: 'emap',
