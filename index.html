@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>瑞穗・萬榮垃圾車即時地圖</title>
+  <meta name="description" content="同時顯示花蓮縣瑞穗鄉與萬榮鄉所有垃圾車、資源回收車的即時位置。">
+  <meta name="theme-color" content="#14532d">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="垃圾車地圖">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="anonymous">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <header id="topbar">
+      <div class="topbar-text">
+        <h1>瑞穗・萬榮垃圾車</h1>
+        <p id="status" aria-live="polite">載入中…</p>
+      </div>
+      <button id="btn-refresh" class="icon-btn" type="button" aria-label="重新整理" title="重新整理">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/></svg>
+      </button>
+    </header>
+
+    <div id="error" role="alert" hidden></div>
+
+    <section id="panel" aria-label="車輛與路線清單">
+      <div id="sheet-grip">
+        <div class="grip-bar" aria-hidden="true"></div>
+        <p id="summary">—</p>
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" class="tab" data-tab="cars" aria-selected="true">車輛</button>
+          <button type="button" role="tab" class="tab" data-tab="routes" aria-selected="false">今日路線</button>
+        </div>
+      </div>
+
+      <div id="panel-body">
+        <div id="tab-cars">
+          <div class="filters" id="filters"></div>
+          <ul id="car-list" class="list"></ul>
+        </div>
+        <div id="tab-routes" hidden>
+          <label class="switch-row">
+            <input type="checkbox" id="chk-stops">
+            <span>在地圖上顯示今日路線站點與表定時間</span>
+          </label>
+          <div id="route-list"></div>
+        </div>
+        <footer class="credit">
+          資料來源:樂圾通(弋揚科技)未公開介面,僅供個人使用,可能隨時失效。
+          地圖 © OpenStreetMap 貢獻者。
+        </footer>
+      </div>
+    </section>
+  </aside>
+
+  <main id="map" aria-label="地圖"></main>
+</div>
+
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="anonymous"></script>
+<script src="js/config.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

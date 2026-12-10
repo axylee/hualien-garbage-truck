@@ -1,0 +1,257 @@
+:root {
+  --bg: #ffffff;
+  --bg-2: #f3f5f4;
+  --fg: #17201b;
+  --fg-2: #5b665f;
+  --line: #dfe4e1;
+  --brand: #14532d;
+  --brand-fg: #ffffff;
+  --c-garbage: #b45309;
+  --c-recycle: #15803d;
+  --c-other: #475569;
+  --c-dead: #8a9099;
+  --c-warn: #c2410c;
+  --c-me: #2563eb;
+  --peek: 112px;
+  --side-w: 380px;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #171c19;
+    --bg-2: #222924;
+    --fg: #eef2ef;
+    --fg-2: #a3ada6;
+    --line: #333c36;
+    --brand: #0f3d22;
+    --c-garbage: #f59e0b;
+    --c-recycle: #4ade80;
+    --c-other: #94a3b8;
+    --c-warn: #fb923c;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--fg);
+  background: var(--bg);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
+
+/* ---------- 版面:電腦 ---------- */
+#app { display: grid; grid-template-columns: var(--side-w) 1fr; height: 100dvh; }
+#side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--bg); }
+#map { min-height: 0; z-index: 0; background: #dfe7e2; }
+
+#topbar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 12px 12px 16px;
+  background: var(--brand); color: var(--brand-fg);
+}
+.topbar-text { flex: 1; min-width: 0; }
+#topbar h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: .02em; }
+#status { margin: 1px 0 0; font-size: 12.5px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon-btn {
+  flex: none; width: 44px; height: 44px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: rgba(255,255,255,.14); border: 0; color: inherit;
+}
+.icon-btn:hover { background: rgba(255,255,255,.24); }
+.icon-btn:focus-visible, .tab:focus-visible, .chip:focus-visible, .map-btn:focus-visible { outline: 3px solid #60a5fa; outline-offset: 2px; }
+.icon-btn.busy svg { animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+#error {
+  padding: 10px 14px; font-size: 13.5px;
+  background: #fef2f2; color: #7f1d1d; border-bottom: 1px solid #fecaca;
+}
+#error button { margin-left: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid currentColor; background: transparent; }
+@media (prefers-color-scheme: dark) { #error { background: #3b1414; color: #fecaca; border-color: #7f1d1d; } }
+
+#panel { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--bg); }
+#sheet-grip { padding: 10px 14px 0; border-bottom: 1px solid var(--line); }
+.grip-bar { display: none; }
+#summary { margin: 0 0 8px; font-size: 13px; color: var(--fg-2); }
+.tabs { display: flex; gap: 4px; }
+.tab {
+  flex: 1; padding: 9px 8px; border: 0; background: transparent; color: var(--fg-2);
+  border-bottom: 3px solid transparent; font-weight: 600;
+}
+.tab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--c-recycle); }
+#panel-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+/* ---------- 篩選 ---------- */
+.filters { padding: 10px 14px 4px; display: grid; gap: 8px; }
+.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.filter-row > span { font-size: 12.5px; color: var(--fg-2); width: 3em; flex: none; }
+.chip {
+  min-height: 36px; padding: 5px 13px; border-radius: 999px;
+  border: 1.5px solid var(--line); background: var(--bg); color: var(--fg-2);
+  font-size: 13.5px;
+}
+.chip[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
+
+/* ---------- 車輛清單 ---------- */
+.list { list-style: none; margin: 0; padding: 4px 0; }
+.car {
+  display: grid; grid-template-columns: 40px 1fr auto; gap: 2px 10px; align-items: center;
+  width: 100%; padding: 10px 14px; text-align: left;
+  background: transparent; border: 0; border-bottom: 1px solid var(--line);
+}
+.car:hover { background: var(--bg-2); }
+.car-icon { grid-row: span 2; width: 40px; height: 40px; position: relative; }
+.car-title { font-weight: 700; font-size: 15.5px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.car-title small { font-weight: 500; font-size: 12.5px; color: var(--fg-2); }
+.car-dist { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 14px; white-space: nowrap; color: var(--c-me); }
+@media (prefers-color-scheme: dark) { .car-dist { color: #93c5fd; } }
+.car-sub { grid-column: 2 / -1; font-size: 12.5px; color: var(--fg-2); display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; }
+.car.is-dead { opacity: .62; }
+.badge { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 1.6; border: 1.5px solid currentColor; white-space: nowrap; }
+.badge.moving { background: var(--c-recycle); border-color: var(--c-recycle); color: #fff; }
+@media (prefers-color-scheme: dark) { .badge.moving { color: #052e16; } }
+.badge.off { color: var(--fg-2); }
+.badge.warn { color: var(--c-warn); }
+.badge.dead { color: var(--c-dead); }
+.empty { padding: 28px 18px; text-align: center; color: var(--fg-2); }
+
+/* ---------- 路線 ---------- */
+.switch-row { display: flex; gap: 10px; align-items: center; padding: 14px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.switch-row input { width: 22px; height: 22px; flex: none; accent-color: var(--c-recycle); }
+.town-h { margin: 0; padding: 12px 14px 4px; font-size: 13px; color: var(--fg-2); font-weight: 700; }
+.route { border-bottom: 1px solid var(--line); }
+.route > summary { list-style: none; padding: 10px 14px; cursor: pointer; display: grid; grid-template-columns: 14px 1fr auto; gap: 2px 10px; align-items: center; }
+.route > summary::-webkit-details-marker { display: none; }
+.route-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--rc, #888); }
+.route-name { font-weight: 700; }
+.route-time { font-variant-numeric: tabular-nums; font-size: 13.5px; white-space: nowrap; }
+.route-sub { grid-column: 2 / -1; font-size: 12.5px; color: var(--fg-2); }
+.route-plain { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.stops { list-style: none; margin: 0; padding: 0 0 8px; }
+.stop { display: grid; grid-template-columns: 3.4em 1fr; gap: 8px; width: 100%; padding: 7px 14px 7px 38px; border: 0; background: transparent; text-align: left; font-size: 13.5px; }
+.stop:hover { background: var(--bg-2); }
+.stop time { font-variant-numeric: tabular-nums; font-weight: 700; }
+.stop.past { color: var(--fg-2); }
+.stop.past time { font-weight: 500; }
+.note { padding: 8px 14px; font-size: 12.5px; color: var(--fg-2); }
+.credit { padding: 16px 14px calc(20px + env(safe-area-inset-bottom)); font-size: 11.5px; color: var(--fg-2); }
+
+/* ---------- 地圖上的車輛圖示 ---------- */
+.truck-wrap { background: none; border: 0; }
+.truck { --c: var(--c-other); position: relative; width: 44px; height: 44px; }
+.truck.k-garbage { --c: #b45309; }
+.truck.k-recycle { --c: #15803d; }
+.truck.is-dead { --c: #8a9099; }
+.truck-arrow { position: absolute; inset: 0; }
+.truck-arrow::before {
+  content: ""; position: absolute; left: 50%; top: -5px; margin-left: -7px;
+  border: 7px solid transparent; border-top: 0; border-bottom: 11px solid var(--c);
+  filter: drop-shadow(0 0 1px #fff);
+}
+.truck-badge {
+  position: absolute; inset: 7px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--c); color: #fff; font-weight: 800; font-size: 15px; line-height: 1;
+  border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.45);
+}
+.truck.k-recycle .truck-badge { border-radius: 8px; }
+.truck.is-off .truck-badge { background: #fff; color: var(--c); border-color: var(--c); }
+.truck.is-off .truck-arrow { opacity: .5; }
+.truck.is-moving::before {
+  content: ""; position: absolute; inset: 3px; border-radius: 50%;
+  border: 3px solid var(--c); opacity: 0; animation: pulse 1.8s ease-out infinite;
+}
+@keyframes pulse { 0% { transform: scale(.7); opacity: .8; } 100% { transform: scale(1.7); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .truck.is-moving::before { animation: none; opacity: .5; transform: scale(1.25); } }
+.truck.is-stale .truck-badge::after {
+  content: "!"; position: absolute; right: -7px; top: -7px; width: 16px; height: 16px; border-radius: 50%;
+  background: #c2410c; color: #fff; font-size: 11px; font-weight: 800; display: grid; place-items: center; border: 1.5px solid #fff;
+}
+.truck.is-dead { opacity: .8; }
+.truck-label {
+  position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: -3px;
+  padding: 0 6px; border-radius: 6px; white-space: nowrap;
+  font-size: 11px; font-weight: 700; line-height: 1.5; color: #17201b;
+  background: rgba(255,255,255,.93); border: 1px solid var(--c);
+  pointer-events: none;
+}
+.z-lt-13 .truck-label { display: none; }
+/* 清單裡的小圖示沿用同一組樣式 */
+.car-icon .truck { transform: scale(.9); transform-origin: top left; }
+.car-icon .truck::before, .car-icon .truck-arrow { display: none; }
+
+.me-dot { width: 18px; height: 18px; border-radius: 50%; background: var(--c-me); border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(37,99,235,.35), 0 1px 4px rgba(0,0,0,.4); }
+
+.stop-tip {
+  background: rgba(255,255,255,.95); color: #17201b; border: 1px solid #94a3b8; border-radius: 5px;
+  padding: 0 4px; font-size: 11px; font-weight: 700; box-shadow: none; font-variant-numeric: tabular-nums;
+}
+.stop-tip::before { display: none; }
+.z-lt-15 .stop-tip { display: none; }
+
+/* ---------- 地圖按鈕與彈出視窗 ---------- */
+.map-btns { display: flex; flex-direction: column; gap: 8px; }
+.map-btn {
+  width: 46px; height: 46px; border-radius: 12px; border: 0;
+  display: grid; place-items: center;
+  background: #fff; color: #17201b; box-shadow: 0 1px 6px rgba(0,0,0,.35);
+}
+.map-btn.active { color: var(--c-me); }
+.map-btn.busy { animation: blink 1s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: .45; } }
+.leaflet-popup-content { margin: 12px 14px; font-size: 14px; line-height: 1.5; min-width: 200px; }
+.pop h2 { margin: 0 0 4px; font-size: 17px; }
+.pop dl { margin: 6px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; }
+.pop dt { color: #5b665f; white-space: nowrap; }
+.pop dd { margin: 0; }
+.pop .badge { margin-right: 4px; }
+.pop .badge.off { color: #5b665f; }
+.pop .badge.moving { color: #fff; }
+.leaflet-container { font-family: inherit; }
+
+#toast {
+  position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  z-index: 3000; max-width: min(92vw, 420px);
+  padding: 10px 16px; border-radius: 12px; background: rgba(23,32,27,.94); color: #fff; font-size: 14px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.3);
+}
+
+/* ---------- 版面:手機 ---------- */
+@media (max-width: 767px) {
+  #app { display: block; }
+  #side { display: contents; }
+  #map { position: fixed; inset: 0; }
+  #topbar {
+    position: fixed; z-index: 1000;
+    top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right));
+    padding: 6px 6px 6px 14px; border-radius: 16px; box-shadow: 0 2px 10px rgba(0,0,0,.3);
+  }
+  #topbar h1 { font-size: 15.5px; }
+  #error {
+    position: fixed; z-index: 1000; left: 8px; right: 8px;
+    top: calc(72px + env(safe-area-inset-top));
+    border: 1px solid #fecaca; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.2);
+  }
+  #panel {
+    position: fixed; z-index: 1001; left: 0; right: 0; bottom: 0;
+    height: calc(100dvh - 76px - env(safe-area-inset-top));
+    border-radius: 18px 18px 0 0; box-shadow: 0 -3px 16px rgba(0,0,0,.28);
+    transform: translateY(var(--sheet-y, calc(100% - var(--peek))));
+    transition: transform .28s cubic-bezier(.2,.8,.2,1);
+    will-change: transform;
+  }
+  #panel.dragging { transition: none; }
+  #sheet-grip { padding-top: 0; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+  .grip-bar { display: block; width: 44px; height: 5px; border-radius: 3px; background: var(--line); margin: 9px auto 9px; }
+  #summary { text-align: center; }
+  .leaflet-top { top: calc(70px + env(safe-area-inset-top)); }
+  .leaflet-bottom { bottom: var(--peek); }
+  .leaflet-control-zoom { display: none; }
+  #toast { bottom: calc(var(--peek) + 16px); }
+}
