@@ -222,6 +222,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .wk-car small { display: block; color: var(--fg-2); font-size: 11.5px; }
 .my-route { display: flex; gap: 10px; align-items: flex-start; padding: 9px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .my-route input { width: 22px; height: 22px; flex: none; margin-top: 1px; accent-color: #0284c7; }
+.stop.nomap { cursor: default; }
+.stop.nomap:hover { background: transparent; }
+.wk-items { font-weight: 700; margin-bottom: 4px; line-height: 1.35; }
+.tag { font-style: normal; font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--fg-2); }
+.my-stop { display: grid; gap: 4px; padding: 8px 14px 12px 46px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--fg-2); }
+.my-stop select { min-height: 42px; padding: 4px 8px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; font-size: 16px; max-width: 100%; }
 .my-route small { display: block; color: var(--fg-2); font-size: 12.5px; }
 .car-dist small { font-weight: 500; font-size: 11px; opacity: .8; }
 @media (prefers-color-scheme: dark) { .week tbody th small { color: #7dd3fc; } }
