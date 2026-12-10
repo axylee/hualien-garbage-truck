@@ -1382,8 +1382,12 @@
     return voiceLoading;
   }
   function output() {
-    if (!audioOut) { // 壓縮器讓聲音可以開很大又不破音
-      audioOut = audioCtx.createDynamicsCompressor();
+    if (!audioOut) { // 飽和器:把聲音推到喇叭能出的最大音量(小聲的部分放大約 4 倍,大聲的部分壓平)
+      audioOut = audioCtx.createWaveShaper();
+      const n = 2048, curve = new Float32Array(n), k = 4;
+      for (let i = 0; i < n; i++) curve[i] = Math.tanh(k * (i / (n - 1) * 2 - 1)) / Math.tanh(k);
+      audioOut.curve = curve;
+      audioOut.oversample = '2x';
       audioOut.connect(audioCtx.destination);
     }
     return audioOut;
@@ -1432,7 +1436,7 @@
       let t = audioCtx.currentTime + 0.03;
       for (const c of clips) {
         const src = audioCtx.createBufferSource(), g = audioCtx.createGain();
-        src.buffer = voiceBuf; g.gain.value = 1.6;
+        src.buffer = voiceBuf; g.gain.value = 1;
         src.connect(g).connect(output());
         src.start(t, VOICE[c][0], VOICE[c][1]);
         t += VOICE[c][1] + 0.04;
