@@ -209,11 +209,23 @@
 
   const map = L.map('map', { zoomControl: false, attributionControl: true });
   L.control.zoom({ position: 'bottomright' }).addTo(map);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> 貢獻者',
-  }).addTo(map);
   map.attributionControl.setPrefix(false);
+
+  // 底圖:可切換,選擇記在這台裝置上
+  let baseLayer = null;
+  let baseId = null;
+  function setBaseMap(id) {
+    const def = CFG.baseMaps.find((b) => b.id === id) || CFG.baseMaps.find((b) => b.id === CFG.defaultBaseMap) || CFG.baseMaps[0];
+    if (def.id === baseId) return;
+    if (baseLayer) map.removeLayer(baseLayer);
+    baseLayer = L.tileLayer(def.url, { maxZoom: 20, maxNativeZoom: def.maxNativeZoom || 19, attribution: def.attribution });
+    baseLayer.addTo(map);
+    baseLayer.bringToBack();
+    baseId = def.id;
+    LS.set('gt.base', baseId);
+    for (const b of document.querySelectorAll('.base-opt')) b.setAttribute('aria-checked', String(b.dataset.base === baseId));
+  }
+  setBaseMap(LS.get('gt.base', CFG.defaultBaseMap));
 
   const mqMobile = window.matchMedia('(max-width: 767px)');
   const fitPadding = () => (mqMobile.matches
@@ -247,8 +259,15 @@
         </button>
         <button type="button" class="map-btn" id="btn-fit" aria-label="顯示全部車輛" title="顯示全部車輛">
           <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
-        </button>`;
+        </button>
+        <button type="button" class="map-btn" id="btn-base" aria-label="切換底圖" title="切換底圖" aria-haspopup="true" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" d="M12 3 3 8l9 5 9-5-9-5ZM3 12.5l9 5 9-5M3 17l9 5 9-5"/></svg>
+        </button>
+        <div id="base-menu" role="menu" aria-label="底圖" hidden>
+          ${CFG.baseMaps.map((b) => `<button type="button" class="base-opt" role="menuitemradio" data-base="${esc(b.id)}" aria-checked="${b.id === baseId}"><b>${esc(b.name)}</b><small>${esc(b.note || '')}</small></button>`).join('')}
+        </div>`;
       L.DomEvent.disableClickPropagation(box);
+      L.DomEvent.disableScrollPropagation(box);
       return box;
     },
   });
@@ -809,9 +828,21 @@
   el.refresh.addEventListener('click', refresh);
   el.error.addEventListener('click', (e) => { if (e.target.id === 'btn-retry') refresh(); });
   document.addEventListener('click', (e) => {
+    const menu = $('#base-menu'), baseBtn = $('#btn-base');
+    const opt = e.target.closest('.base-opt');
+    const toggle = e.target.closest('#btn-base');
+    if (opt) setBaseMap(opt.dataset.base);
+    // 點選項、點別處都收起選單;只有點切換鈕才開關
+    const open = toggle ? menu.hidden : false;
+    menu.hidden = !open;
+    baseBtn.setAttribute('aria-expanded', String(open));
     if (e.target.closest('#btn-locate')) locate();
     else if (e.target.closest('#btn-fit')) fitAll();
   });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { $('#base-menu').hidden = true; $('#btn-base').setAttribute('aria-expanded', 'false'); }
+  });
+  map.on('click movestart', () => { $('#base-menu').hidden = true; $('#btn-base').setAttribute('aria-expanded', 'false'); });
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) clearTimeout(pollTimer);

@@ -18,7 +18,32 @@ window.APP_CONFIG = {
   // 地圖預設視野 [[南, 西], [北, 東]]:瑞穗市區 ~ 萬榮紅葉、馬遠
   defaultBounds: [[23.45, 121.30], [23.66, 121.44]],
 
-  refreshSeconds: 30,    // 即時位置更新間隔
+  // 可切換的底圖(都不需要金鑰)。url 是 Leaflet 的圖磚網址樣板。
+  baseMaps: [
+    {
+      id: 'emap', name: '電子地圖', note: '國土測繪中心,路名門牌最完整',
+      url: 'https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}',
+      attribution: '&copy; <a href="https://maps.nlsc.gov.tw/">內政部國土測繪中心</a>',
+    },
+    {
+      id: 'photo', name: '航照圖', note: '國土測繪中心正射影像+路名',
+      url: 'https://wmts.nlsc.gov.tw/wmts/PHOTO_MIX/default/GoogleMapsCompatible/{z}/{y}/{x}',
+      attribution: '&copy; <a href="https://maps.nlsc.gov.tw/">內政部國土測繪中心</a>',
+    },
+    {
+      id: 'osm', name: 'OpenStreetMap', note: '開放街圖',
+      url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> 貢獻者',
+    },
+    {
+      id: 'dark', name: '深色', note: '晚上看不刺眼',
+      url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> 貢獻者 &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    },
+  ],
+  defaultBaseMap: 'emap',
+
+  refreshSeconds: 30,   // 即時位置更新間隔
   requestTimeoutSeconds: 15,
   staleMinutes: 5,       // 最後回報超過這個時間 → 標示「訊號延遲」
   deadMinutes: 60,       // 最後回報超過這個時間 → 圖示變灰
