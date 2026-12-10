@@ -4,7 +4,7 @@
  * - 路線班表:由 app.js 存在 localStorage(API 是 POST,Cache API 存不了)
  * - 即時位置(樂圾通 API)與地圖圖磚:一律走網路,這裡完全不攔截
  */
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = 'garbage-truck-shell-' + VERSION;
 const SHELL = [
   './',
@@ -50,8 +50,9 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return; // 圖磚等其他來源 → 直接走網路
 
   // 自己的檔案:網路優先(有新版立刻生效),離線時用快取
+  // cache: 'no-cache' = 每次都向伺服器確認,不被瀏覽器的 10 分鐘 HTTP 快取卡住舊版
   event.respondWith(
-    fetch(req).then((res) => {
+    fetch(req.url, { cache: 'no-cache' }).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req, { ignoreSearch: true })
