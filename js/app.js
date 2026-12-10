@@ -1368,68 +1368,130 @@
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     return audioCtx;
   }
-  function beepNow() {
-    const t0 = audioCtx.currentTime;
-    [0, 0.28, 0.56].forEach((dt, i) => {
-      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-      osc.type = 'square'; osc.frequency.value = i === 2 ? 1175 : 880;
-      gain.gain.setValueAtTime(0.0001, t0 + dt);
-      gain.gain.exponentialRampToValueAtTime(0.35, t0 + dt + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.22);
-      osc.connect(gain).connect(audioCtx.destination);
-      osc.start(t0 + dt); osc.stop(t0 + dt + 0.24);
-    });
+  // 預錄語音(audio/voice.wav)裡每一段的 [開始秒數, 長度]。iPhone 的網頁朗讀功能在加到主畫面的 App 裡不可靠,所以用錄好的。
+  const VOICE = { prefix: [0, 1.394], suffix: [1.444, 0.26], generic: [1.754, 1.38], test: [3.184, 0.569],
+    d0: [3.804, 0.356], d1: [4.21, 0.281], d2: [4.541, 0.208], d3: [4.799, 0.392], d4: [5.242, 0.358],
+    d5: [5.649, 0.256], d6: [5.955, 0.255], d7: [6.26, 0.342], d8: [6.652, 0.299], d9: [7.002, 0.262] };
+  let voiceBuf = null, voiceLoading = null, audioOut = null;
+  function loadVoice() {
+    if (voiceBuf || voiceLoading) return voiceLoading;
+    voiceLoading = fetch('audio/voice.wav').then((r) => r.arrayBuffer())
+      .then((ab) => new Promise((ok, no) => ensureAudio().decodeAudioData(ab, ok, no)))
+      .then((buf) => { voiceBuf = buf; })
+      .catch(() => { voiceLoading = null; });
+    return voiceLoading;
   }
-  function beep() {
+  function output() {
+    if (!audioOut) { // 壓縮器讓聲音可以開很大又不破音
+      audioOut = audioCtx.createDynamicsCompressor();
+      audioOut.connect(audioCtx.destination);
+    }
+    return audioOut;
+  }
+  // iPhone 會在兩次響鈴之間把音訊暫停(suspended / interrupted),要等恢復後再排聲音
+  function withAudio(fn) {
     try {
       ensureAudio();
-      // iPhone 會在兩次響鈴之間把音訊暫停(suspended / interrupted),要等恢復後再排聲音,否則只有第一次有聲
-      if (audioCtx.state === 'running') beepNow();
-      else audioCtx.resume().then(beepNow).catch(() => {});
+      if (audioCtx.state === 'running') fn();
+      else audioCtx.resume().then(fn).catch(() => {});
     } catch { /* 沒有音訊或尚未有使用者互動 */ }
+  }
+  // 舊式電話鈴:兩個鈴碗的金屬音,被鈴錘以每秒 25 下敲打。一聲 = 「鈴鈴」兩段。回傳總長度(秒)。
+  function phoneRing(times) {
+    const bursts = [];
+    for (let i = 0; i < times; i++) bursts.push(i * 1.5, i * 1.5 + 0.6);
+    withAudio(() => {
+      const t0 = audioCtx.currentTime + 0.03;
+      for (const dt of bursts) {
+        const t = t0 + dt, len = 0.42;
+        const env = audioCtx.createGain(), trem = audioCtx.createGain(), lfo = audioCtx.createOscillator(), depth = audioCtx.createGain();
+        env.gain.setValueAtTime(0.0001, t);
+        env.gain.exponentialRampToValueAtTime(1, t + 0.01);
+        env.gain.setValueAtTime(1, t + len - 0.04);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.12);
+        trem.gain.value = 0.5; depth.gain.value = 0.5;
+        lfo.type = 'square'; lfo.frequency.value = 25;
+        lfo.connect(depth).connect(trem.gain);
+        [[1410, 0.5], [1770, 0.45], [2820, 0.2], [3540, 0.15]].forEach(([f, g]) => {
+          const osc = audioCtx.createOscillator(), og = audioCtx.createGain();
+          osc.type = 'triangle'; osc.frequency.value = f; og.gain.value = g;
+          osc.connect(og).connect(trem);
+          osc.start(t); osc.stop(t + len + 0.15);
+        });
+        trem.connect(env).connect(output());
+        lfo.start(t); lfo.stop(t + len + 0.15);
+      }
+    });
+    return (times - 1) * 1.5 + 1.1;
+  }
+  const beep = () => phoneRing(1);
+
+  const clipsLen = (clips) => clips.reduce((n, c) => n + VOICE[c][1] + 0.04, 0);
+  function playClips(clips) {
+    withAudio(() => {
+      let t = audioCtx.currentTime + 0.03;
+      for (const c of clips) {
+        const src = audioCtx.createBufferSource(), g = audioCtx.createGain();
+        src.buffer = voiceBuf; g.gain.value = 1.6;
+        src.connect(g).connect(output());
+        src.start(t, VOICE[c][0], VOICE[c][1]);
+        t += VOICE[c][1] + 0.04;
+      }
+    });
+  }
+  // 站名 → 要唸的語音片段。「節點 90」唸成「垃圾車到節點九零了」,其他站名唸「垃圾車到站了」。
+  function stopClips(name) {
+    const m = /^節點\s*(\d+)$/.exec(name);
+    return m ? ['prefix', ...[...m[1]].map((d) => 'd' + d), 'suffix'] : ['generic'];
   }
 
   let voiceReady = false;
-  function speak(text, volume = 1) {
+  function speak(text, volume = 1) { // 預錄語音載不到時的備用:瀏覽器內建朗讀
     try {
       if (!('speechSynthesis' in window)) return;
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'zh-TW'; u.rate = 0.95; u.volume = volume;
       const v = speechSynthesis.getVoices().find((x) => /^zh[-_](TW|Hant)/i.test(x.lang));
       if (v) u.voice = v;
-      speechSynthesis.cancel();
       speechSynthesis.speak(u);
     } catch { /* 不支援朗讀就只響鈴 */ }
   }
-  // 朗讀跟音訊一樣,要先在使用者點擊時「解鎖」一次,之後才能由程式自己發聲
   function unlockVoice() {
+    loadVoice();
     if (voiceReady) return;
     voiceReady = true;
     speak(' ', 0);
   }
 
-  const alarmTexts = []; // 目前跳出來、還沒按「知道了」的提醒,要輪流朗讀
-  function showAlarm(title, body, say) {
+  const alarmSay = []; // 目前跳出來、還沒按「知道了」的提醒:{ clips, text }
+  function showAlarm(title, body, clips, text) {
     const box = $('#alarm');
     $('#alarm-list').insertAdjacentHTML('beforeend', `<li><b>${esc(title)}</b><span>${esc(body)}</span></li>`);
     box.hidden = false;
-    alarmTexts.push(say || title);
+    alarmSay.push({ clips, text: text || title });
     clearTimeout(alarmTimer);
-    // 響鈴 → 朗讀 → 停一下,一直重複到按下「知道了」
+    loadVoice();
+    // 電話鈴兩聲 → 唸出哪一站 → 停一下,一直重複到按下「知道了」
     const ring = () => {
-      beep();
-      if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 500]);
-      const text = alarmTexts.join('。');
+      const ringLen = phoneRing(2);
+      if (navigator.vibrate) navigator.vibrate([400, 200, 400, 500, 400, 200, 400]);
       alarmTimer = setTimeout(() => {
-        speak(text);
-        alarmTimer = setTimeout(ring, 2500 + text.length * 260);
-      }, 950);
+        let len;
+        if (voiceBuf) {
+          const clips = alarmSay.flatMap((x) => x.clips);
+          playClips(clips); len = clipsLen(clips);
+        } else {
+          const t = alarmSay.map((x) => x.text).join('。');
+          speak(t); len = 1 + t.length * 0.26;
+        }
+        alarmTimer = setTimeout(ring, (len + 0.7) * 1000);
+      }, (ringLen + 0.15) * 1000);
     };
     ring();
   }
   $('#alarm-ok').addEventListener('click', () => {
     clearTimeout(alarmTimer);
-    alarmTexts.length = 0;
+    alarmSay.length = 0;
     try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch { /* 忽略 */ }
     $('#alarm').hidden = true;
     $('#alarm-list').innerHTML = '';
@@ -1449,7 +1511,7 @@
     LS.set('gt.alertFired', state.alertFired);
     const title = `垃圾車到 ${hit.st[1]} 了`;
     const body = `${hit.o.name}・表定 ${hit.st[0]}・${car.style} ${car.plate}・現在 ${twNow().hhmm}`;
-    showAlarm(title, body, `垃圾車到${hit.st[1].replace(/\s+/g, '')}了,${hit.o.name}`);
+    showAlarm(title, body, stopClips(hit.st[1]), `垃圾車到${hit.st[1].replace(/\s+/g, '')}了`);
     systemNotify(title, body, key);
     renderAlerts();
   }
@@ -1510,7 +1572,7 @@
     schedule();
   });
   $('#btn-alert-test').addEventListener('click', () => {
-    showAlarm('測試:垃圾車到 節點 90 了', '這是測試提醒。實際提醒長這樣,會一直響鈴並朗讀,直到你按「知道了」。', '測試,垃圾車到節點90了');
+    showAlarm('測試:垃圾車到 節點 90 了', '這是測試提醒。實際提醒長這樣,會一直響鈴並朗讀,直到你按「知道了」。', ['test', ...stopClips('節點 90')], '測試,垃圾車到節點90了');
     systemNotify('測試:垃圾車到 節點 90 了', '這是測試提醒。', 'test');
   });
   $('#btn-alert-reset').addEventListener('click', () => {
@@ -1538,6 +1600,7 @@
   }, { passive: true });
   document.addEventListener('visibilitychange', syncWakeLock);
   syncWakeLock();
+  if (state.alerts.on) loadVoice(); // 語音檔先載好,到站時才不用等
 
   /* ====================== 啟動 ====================== */
 
