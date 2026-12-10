@@ -168,6 +168,8 @@
   // true = 今天有收運;false = 今天沒有;null = 系統沒有站點資料,無法判斷
   function runsToday(route, day) {
     if (!route.points.length) {
+      const off = officialOf(route);
+      if (off && off.days) return off.days.includes(day);
       // 沒有站點的路線(萬榮):從路線名稱括號裡的星期判讀,判讀不出來才回傳 null
       const days = routeDays(route);
       return days ? days.includes(day) : null;
@@ -402,8 +404,29 @@
       if (!state.myRoutes.has(routeKey(route)) || shown.some((s) => s.route === route)) continue;
       shown.push({ route, town: TOWN_BY_ID.get(route.townId), color: ROUTE_COLORS[shown.length % ROUTE_COLORS.length], offDay: true });
     }
+    // 官方站點(公所路線圖推算的座標):樂圾通有對應路線的跟著該路線顯示,只有官方登錄的另外處理
+    const drawOfficial = (o, town, color, offDay) => {
+      if (!o || !o.stops || !townOn(town.id)) return;
+      o.stops.forEach((st, i) => {
+        if (!hasCoord(st)) return;
+        const past = !offDay && st[0] < hhmm;
+        const marker = L.circleMarker([st[2], st[3]], { radius: 6, color, weight: 3, fillColor: '#fff', fillOpacity: 1, opacity: past || offDay ? 0.5 : 1 });
+        marker.bindTooltip(st[0], { permanent: true, direction: 'right', offset: [7, 0], className: 'stop-tip', opacity: past || offDay ? 0.6 : 1 });
+        marker.bindPopup(`<div class="pop"><h2>${esc(st[0])}</h2><div>${esc(st[1])}</div>
+          <dl><dt>路線</dt><dd>${esc(o.name)}</dd><dt>鄉鎮</dt><dd>${esc(town.name)}</dd><dt>收運日</dt><dd>${officialDays(o).map((d) => WEEKDAYS[d]).join('、')}${offDay ? '(今天沒有)' : ''}</dd></dl>
+          <p class="pop-hint">位置由公所路線圖推算,可能有數十公尺誤差。</p></div>`);
+        marker.addTo(stopLayer);
+        stopMarkers.set(`off:${o.id}:${i}`, marker);
+      });
+    };
+    OFFICIAL.forEach((o, n) => {
+      if ((o.eupRouteIds || []).length) return;
+      const today = officialDays(o).includes(day);
+      if (today || state.myRoutes.has('off:' + o.id)) drawOfficial(o, TOWN_BY_ID.get(o.townId), ['#475569', '#9a3412', '#3f6212', '#6b21a8'][n % 4], !today);
+    });
     for (const { route, town, color, offDay } of shown) {
       if (!townOn(town.id)) continue;
+      if (!route.points.length) drawOfficial(officialOf(route), town, color, offDay);
       const track = state.tracks.get(route.id);
       if (Array.isArray(track) && track.length > 1) {
         const days = routeDays(route);
@@ -521,8 +544,9 @@
     }).join('');
   }
 
-  const officialStopsHtml = (stops, hhmm) => stops.map(([time, name]) =>
-    `<li><div class="stop nomap ${time < hhmm ? 'past' : ''}"><time>${esc(time)}</time><span>${esc(name)}</span></div></li>`).join('');
+  const officialStopsHtml = (stops, hhmm, id) => stops.map((st, i) => (hasCoord(st)
+    ? `<li><button type="button" class="stop ${st[0] < hhmm ? 'past' : ''}" data-ostop="off:${esc(id)}:${i}"><time>${esc(st[0])}</time><span>${esc(st[1])}</span></button></li>`
+    : `<li><div class="stop nomap ${st[0] < hhmm ? 'past' : ''}"><time>${esc(st[0])}</time><span>${esc(st[1])}(無座標)</span></div></li>`)).join('');
 
   function renderRoutes() {
     const { day, hhmm } = twNow();
@@ -548,12 +572,12 @@
           const time = stopTime(p, day);
           if (!time) return '';
           return `<li><button type="button" class="stop ${time < hhmm ? 'past' : ''}" data-point="${esc(p.id)}"><time>${esc(time)}</time><span>${esc(shortStop(p.name, town))}</span></button></li>`;
-        }).join('') : officialStopsHtml(offStops, hhmm);
+        }).join('') : officialStopsHtml(offStops, hhmm, off && off.id);
         html += `<details class="route" data-route="${esc(route.id)}" ${state.openRoutes.has(String(route.id)) ? 'open' : ''}>
           <summary style="--rc:${color}">
             <span class="route-dot"></span><span class="route-name">${esc(route.name)}</span><span class="route-time">${esc(timeRange(route))}</span>
             <span class="route-sub">${esc(route.plate || '未指定車輛')}・${route.points.length ? `${route.points.length} 站${eta ? '・' + esc(eta) : ''}・點一下展開站點`
-              : offStops.length ? `官方時刻表 ${offStops.length} 站(無座標,地圖上只有軌跡)・點一下展開`
+              : offStops.length ? `公所路線圖 ${offStops.length} 站・點一下展開`
                 : (state.tracks.get(route.id) === 'failed' ? '系統沒有站點也沒有軌跡,只能看車輛位置' : '系統無站點,地圖上只有路線軌跡')}</span>
           </summary>
           <ul class="stops">${stops}</ul></details>`;
@@ -564,9 +588,9 @@
         html += `<details class="route" data-route="off-${esc(o.id)}" ${state.openRoutes.has('off-' + o.id) ? 'open' : ''}>
           <summary style="--rc:#94a3b8">
             <span class="route-dot"></span><span class="route-name">${esc(o.name)}</span><span class="route-time">${esc(o.stops[0][0])}–${esc(o.stops[o.stops.length - 1][0])}</span>
-            <span class="route-sub">${esc(o.car || '')}・僅官方登錄,${o.stops.length} 站(無座標、無軌跡)・點一下展開</span>
+            <span class="route-sub">公所路線圖 ${o.stops.length} 站(樂圾通沒有這條路線,無軌跡)・點一下展開</span>
           </summary>
-          <ul class="stops">${officialStopsHtml(o.stops, hhmm)}</ul></details>`;
+          <ul class="stops">${officialStopsHtml(o.stops, hhmm, o.id)}</ul></details>`;
       }
       if (unknown.length) {
         html += '<p class="note">以下路線無法判斷今天是否收運,請直接看地圖上的車輛位置:</p>';
@@ -897,7 +921,7 @@
       saveFilters();
       renderStops();
     }
-    const marker = stopMarkers.get(Number(b.dataset.point)) || stopMarkers.get(b.dataset.point);
+    const marker = stopMarkers.get(b.dataset.ostop) || stopMarkers.get(Number(b.dataset.point)) || stopMarkers.get(b.dataset.point);
     if (!marker) return;
     if (mqMobile.matches) setSheet('peek');
     map.flyTo(marker.getLatLng(), Math.max(map.getZoom(), 17), { duration: 0.6 });
@@ -1036,7 +1060,19 @@
   const ITEM_NAMES = [['garbage', '一般垃圾'], ['food', '廚餘'], ['recycle', '資源回收']];
   const DAY_CHARS = '一二三四五六日';
   const officialOf = (route) => OFFICIAL.find((o) => o.townId === route.townId && (o.eupRouteIds || []).includes(route.id));
-  const officialDays = (o) => [...new Set(ITEM_NAMES.flatMap(([k]) => o[k] || []))].sort();
+  const officialDays = (o) => (o.days ? o.days.slice() : [...new Set(ITEM_NAMES.flatMap(([k]) => o[k] || []))].sort());
+  const hasCoord = (st) => Number.isFinite(st[2]) && Number.isFinite(st[3]);
+  // 離家最近的官方站點(500 公尺內才算)
+  function nearestStop(o) {
+    if (!state.home || !o || !o.stops) return null;
+    let best = null;
+    o.stops.forEach((st, i) => {
+      if (!hasCoord(st)) return;
+      const d = haversine(state.home, { lat: st[2], lng: st[3] });
+      if (!best || d < best.d) best = { i, st, d };
+    });
+    return best && best.d <= 500 ? best : null;
+  }
   const itemsOn = (o, d) => ITEM_NAMES.filter(([k]) => (o[k] || []).includes(d)).map(([, n]) => n);
   const officialSummary = (o) => ITEM_NAMES.map(([k, n]) => `${n} ${(o[k] || []).map((d) => DAY_CHARS[d]).join('')}`).join('・');
 
@@ -1048,7 +1084,7 @@
       const o = officialOf(r);
       if (o) used.add(o);
       out.push({
-        key: routeKey(r), townId: r.townId, name: r.name, days: routeDays(r) || (o ? officialDays(o) : null),
+        key: routeKey(r), townId: r.townId, name: r.name, days: (o && o.days) || routeDays(r) || (o ? officialDays(o) : null),
         time: timeRange(r), style: routeCarStyle(r), plate: r.plate, official: o,
       });
     }
@@ -1069,7 +1105,9 @@
   };
   const lineWhen = (line) => {
     const stop = myStopOf(line);
-    return stop ? `約 ${stop[0]} 到「${stop[1]}」` : line.time;
+    if (stop) return `約 ${stop[0]} 到「${stop[1]}」`;
+    const near = nearestStop(line.official);
+    return near ? `約 ${near.st[0]} 到離家最近的站(${near.st[1]},${fmtDist(near.d)})` : line.time;
   };
   function dayInfo(d, lines) {
     const on = lines.filter((l) => (l.days || []).includes(d));
@@ -1120,7 +1158,7 @@
     }</tbody></table>`
       + (unknownDays.length ? `<p class="note">無法判斷星期的路線:${unknownDays.map((l) => esc(l.name)).join('、')}</p>` : '')
       + (mine.length ? '' : '<p class="note">在下面勾選會到你家的路線,表格就會自動填入。</p>')
-      + '<p class="note small">「收什麼」的一般垃圾、廚餘、資源回收,以及萬榮各站的表定時間,來自環境部「全國垃圾車清運路線查詢網」(2026-12-10 擷取,網站未標示更新日期),請以實際為準。玻璃等細項官方沒有登錄,可在輸入框自行補充。</p>';
+      + '<p class="note small">「收什麼」來自環境部「全國垃圾車清運路線查詢網」;萬榮各站的時間與位置來自萬榮鄉公所網站的路線圖(位置是由圖推算,可能有數十公尺誤差)。皆為 2026-12-10 擷取,請以實際為準。玻璃等細項官方沒有登錄,可在輸入框自行補充。</p>';
 
     let html = '';
     for (const town of CFG.towns) {
@@ -1131,10 +1169,11 @@
         const dayText = l.days ? l.days.map((d) => WEEKDAYS[d]).join('、') : '星期不明';
         html += `<label class="my-route"><input type="checkbox" data-route="${esc(l.key)}" ${checked ? 'checked' : ''}>
           <span><b>${esc(l.name)}</b>${l.officialOnly ? ' <i class="tag">僅官方登錄</i>' : ''}<small>${esc(dayText)}・${esc(l.time)}${l.plate ? '・' + esc(l.plate) : ''}${l.style ? '・' + esc(l.style) : ''}</small>
-          ${l.official ? `<small>官方登錄:${esc(officialSummary(l.official))}</small>` : ''}</span></label>`;
+          ${l.official && ITEM_NAMES.some(([k]) => l.official[k]) ? `<small>環境部登錄:${esc(officialSummary(l.official))}</small>` : ''}
+          ${l.official && l.official.note ? `<small>⚠ ${esc(l.official.note)}</small>` : ''}</span></label>`;
         if (checked && l.official && l.official.stops) {
           html += `<label class="my-stop">我家是哪一站
-            <select data-stop-for="${esc(l.key)}"><option value="">未指定</option>${
+            <select data-stop-for="${esc(l.key)}"><option value="">${nearestStop(l.official) ? `自動:離家最近的站(${esc(nearestStop(l.official).st[1])})` : state.home ? '未指定(500 公尺內沒有站)' : '未指定(設定我家後會自動挑最近的站)'}</option>${
               l.official.stops.map((st, i) => `<option value="${i}" ${state.myStops[l.key] === i ? 'selected' : ''}>${esc(st[0])} ${esc(st[1])}</option>`).join('')
             }</select></label>`;
         }
