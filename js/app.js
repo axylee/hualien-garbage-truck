@@ -1360,35 +1360,77 @@
     for (const car of allCars()) if (car.hasPos && car.time) lastPos.set(car.key, { lat: car.lat, lng: car.lng, t: car.time });
   }
 
+  function ensureAudio() {
+    try {
+      // iPhone:設成 playback,靜音開關打開時也照樣出聲(iOS 17 起支援)
+      if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback';
+    } catch { /* 忽略 */ }
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    return audioCtx;
+  }
+  function beepNow() {
+    const t0 = audioCtx.currentTime;
+    [0, 0.28, 0.56].forEach((dt, i) => {
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.type = 'square'; osc.frequency.value = i === 2 ? 1175 : 880;
+      gain.gain.setValueAtTime(0.0001, t0 + dt);
+      gain.gain.exponentialRampToValueAtTime(0.35, t0 + dt + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.22);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(t0 + dt); osc.stop(t0 + dt + 0.24);
+    });
+  }
   function beep() {
     try {
-      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      const t0 = audioCtx.currentTime;
-      [0, 0.28, 0.56].forEach((dt, i) => {
-        const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-        osc.type = 'square'; osc.frequency.value = i === 2 ? 1175 : 880;
-        gain.gain.setValueAtTime(0.0001, t0 + dt);
-        gain.gain.exponentialRampToValueAtTime(0.35, t0 + dt + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.22);
-        osc.connect(gain).connect(audioCtx.destination);
-        osc.start(t0 + dt); osc.stop(t0 + dt + 0.24);
-      });
+      ensureAudio();
+      // iPhone 會在兩次響鈴之間把音訊暫停(suspended / interrupted),要等恢復後再排聲音,否則只有第一次有聲
+      if (audioCtx.state === 'running') beepNow();
+      else audioCtx.resume().then(beepNow).catch(() => {});
     } catch { /* 沒有音訊或尚未有使用者互動 */ }
   }
 
-  function showAlarm(title, body) {
+  let voiceReady = false;
+  function speak(text, volume = 1) {
+    try {
+      if (!('speechSynthesis' in window)) return;
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'zh-TW'; u.rate = 0.95; u.volume = volume;
+      const v = speechSynthesis.getVoices().find((x) => /^zh[-_](TW|Hant)/i.test(x.lang));
+      if (v) u.voice = v;
+      speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    } catch { /* 不支援朗讀就只響鈴 */ }
+  }
+  // 朗讀跟音訊一樣,要先在使用者點擊時「解鎖」一次,之後才能由程式自己發聲
+  function unlockVoice() {
+    if (voiceReady) return;
+    voiceReady = true;
+    speak(' ', 0);
+  }
+
+  const alarmTexts = []; // 目前跳出來、還沒按「知道了」的提醒,要輪流朗讀
+  function showAlarm(title, body, say) {
     const box = $('#alarm');
     $('#alarm-list').insertAdjacentHTML('beforeend', `<li><b>${esc(title)}</b><span>${esc(body)}</span></li>`);
     box.hidden = false;
-    let n = 0;
-    clearInterval(alarmTimer);
-    const ring = () => { beep(); if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 500]); if (++n >= 10) clearInterval(alarmTimer); };
+    alarmTexts.push(say || title);
+    clearTimeout(alarmTimer);
+    // 響鈴 → 朗讀 → 停一下,一直重複到按下「知道了」
+    const ring = () => {
+      beep();
+      if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 500]);
+      const text = alarmTexts.join('。');
+      alarmTimer = setTimeout(() => {
+        speak(text);
+        alarmTimer = setTimeout(ring, 2500 + text.length * 260);
+      }, 950);
+    };
     ring();
-    alarmTimer = setInterval(ring, 2500); // 響到按下「知道了」,最多約 25 秒
   }
   $('#alarm-ok').addEventListener('click', () => {
-    clearInterval(alarmTimer);
+    clearTimeout(alarmTimer);
+    alarmTexts.length = 0;
+    try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch { /* 忽略 */ }
     $('#alarm').hidden = true;
     $('#alarm-list').innerHTML = '';
   });
@@ -1407,7 +1449,7 @@
     LS.set('gt.alertFired', state.alertFired);
     const title = `垃圾車到 ${hit.st[1]} 了`;
     const body = `${hit.o.name}・表定 ${hit.st[0]}・${car.style} ${car.plate}・現在 ${twNow().hhmm}`;
-    showAlarm(title, body);
+    showAlarm(title, body, `垃圾車到${hit.st[1].replace(/\s+/g, '')}了,${hit.o.name}`);
     systemNotify(title, body, key);
     renderAlerts();
   }
@@ -1453,7 +1495,7 @@
     state.alerts.on = e.target.checked;
     saveAlerts();
     if (state.alerts.on) {
-      beep(); // 趁使用者點擊時啟用音訊
+      beep(); unlockVoice(); // 趁使用者點擊時啟用音訊與朗讀
       if ('Notification' in window && Notification.permission === 'default') {
         try { await Notification.requestPermission(); } catch { /* 忽略 */ }
       }
@@ -1468,7 +1510,7 @@
     schedule();
   });
   $('#btn-alert-test').addEventListener('click', () => {
-    showAlarm('測試:垃圾車到 節點 90 了', '這是測試提醒。實際提醒長這樣,會響到你按「知道了」。');
+    showAlarm('測試:垃圾車到 節點 90 了', '這是測試提醒。實際提醒長這樣,會一直響鈴並朗讀,直到你按「知道了」。', '測試,垃圾車到節點90了');
     systemNotify('測試:垃圾車到 節點 90 了', '這是測試提醒。', 'test');
   });
   $('#btn-alert-reset').addEventListener('click', () => {
@@ -1487,8 +1529,9 @@
   });
   // 重新整理頁面後音訊需要再一次使用者互動才能發聲
   document.addEventListener('pointerdown', () => {
-    if (state.alerts.on && (!audioCtx || audioCtx.state === 'suspended')) {
-      try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch { /* 忽略 */ }
+    if (state.alerts.on) {
+      try { if (ensureAudio().state !== 'running') audioCtx.resume(); } catch { /* 忽略 */ }
+      unlockVoice();
     }
     // iPhone 重新開啟 App 後,要有一次點擊才允許保持螢幕常亮
     if (state.alerts.on && !wakeLock) syncWakeLock();
