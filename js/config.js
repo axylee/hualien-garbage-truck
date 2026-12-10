@@ -18,7 +18,9 @@ window.APP_CONFIG = {
   // 地圖預設視野 [[南, 西], [北, 東]]:瑞穗市區 ~ 萬榮紅葉、馬遠
   defaultBounds: [[23.45, 121.30], [23.66, 121.44]],
 
-  // 可切換的底圖(都不需要金鑰)。url 是 Leaflet 的圖磚網址樣板。
+  // 可切換的底圖(都不需要金鑰)。url 是 Leaflet 的圖磚網址樣板;
+  // overlayUrl(選填)是疊在底圖上的透明圖層;className(選填)可套 CSS 濾鏡。
+  // 國土測繪中心圖層代碼:EMAP 電子地圖、EMAP6 無等高線、EMAP2 透明道路路名、PHOTO2 正射影像。
   baseMaps: [
     {
       id: 'emap', name: '電子地圖', note: '國土測繪中心,路名門牌最完整',
@@ -26,8 +28,9 @@ window.APP_CONFIG = {
       attribution: '&copy; <a href="https://maps.nlsc.gov.tw/">內政部國土測繪中心</a>',
     },
     {
-      id: 'photo', name: '航照圖', note: '國土測繪中心正射影像+路名',
-      url: 'https://wmts.nlsc.gov.tw/wmts/PHOTO_MIX/default/GoogleMapsCompatible/{z}/{y}/{x}',
+      id: 'photo', name: '航照圖', note: '國土測繪中心正射影像+道路路名',
+      url: 'https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}',
+      overlayUrl: 'https://wmts.nlsc.gov.tw/wmts/EMAP2/default/GoogleMapsCompatible/{z}/{y}/{x}', // 透明的道路與路名層,疊在影像上
       attribution: '&copy; <a href="https://maps.nlsc.gov.tw/">內政部國土測繪中心</a>',
     },
     {
@@ -37,8 +40,8 @@ window.APP_CONFIG = {
     },
     {
       // 沒有免金鑰的深色圖磚可用,所以拿電子地圖用 CSS 反相(樣式在 style.css 的 .tiles-dark)
-      id: 'dark', name: '深色', note: '電子地圖反相,晚上看不刺眼',
-      url: 'https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}',
+      id: 'dark', name: '深色', note: '電子地圖(無等高線)反相',
+      url: 'https://wmts.nlsc.gov.tw/wmts/EMAP6/default/GoogleMapsCompatible/{z}/{y}/{x}', // EMAP6 = 不含等高線的電子地圖
       attribution: '&copy; <a href="https://maps.nlsc.gov.tw/">內政部國土測繪中心</a>',
       className: 'tiles-dark',
     },

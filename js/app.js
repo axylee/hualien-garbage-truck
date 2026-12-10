@@ -213,15 +213,21 @@
 
   // 底圖:可切換,選擇記在這台裝置上
   let baseLayer = null;
+  let baseOverlay = null;
   let baseId = null;
   function setBaseMap(id) {
     const def = CFG.baseMaps.find((b) => b.id === id) || CFG.baseMaps.find((b) => b.id === CFG.defaultBaseMap) || CFG.baseMaps[0];
     if (def.id === baseId) return;
     if (baseLayer) map.removeLayer(baseLayer);
+    if (baseOverlay) { map.removeLayer(baseOverlay); baseOverlay = null; }
     baseLayer = L.tileLayer(def.url, { maxZoom: 20, maxNativeZoom: def.maxNativeZoom || 19, attribution: def.attribution, className: def.className || '' });
     map.getContainer().classList.toggle('base-dark', def.className === 'tiles-dark');
     baseLayer.addTo(map);
     baseLayer.bringToBack();
+    if (def.overlayUrl) {
+      baseOverlay = L.tileLayer(def.overlayUrl, { maxZoom: 20, maxNativeZoom: def.maxNativeZoom || 19, zIndex: 2 });
+      baseOverlay.addTo(map);
+    }
     baseId = def.id;
     LS.set('gt.base', baseId);
     for (const b of document.querySelectorAll('.base-opt')) b.setAttribute('aria-checked', String(b.dataset.base === baseId));
