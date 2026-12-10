@@ -218,7 +218,8 @@
     const def = CFG.baseMaps.find((b) => b.id === id) || CFG.baseMaps.find((b) => b.id === CFG.defaultBaseMap) || CFG.baseMaps[0];
     if (def.id === baseId) return;
     if (baseLayer) map.removeLayer(baseLayer);
-    baseLayer = L.tileLayer(def.url, { maxZoom: 20, maxNativeZoom: def.maxNativeZoom || 19, attribution: def.attribution });
+    baseLayer = L.tileLayer(def.url, { maxZoom: 20, maxNativeZoom: def.maxNativeZoom || 19, attribution: def.attribution, className: def.className || '' });
+    map.getContainer().classList.toggle('base-dark', def.className === 'tiles-dark');
     baseLayer.addTo(map);
     baseLayer.bringToBack();
     baseId = def.id;

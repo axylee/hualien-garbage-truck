@@ -204,6 +204,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .map-btn.active { color: var(--c-me); }
 .map-btns { position: relative; }
+.tiles-dark { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.7); }
+#map.base-dark { background: #1b1f1d; }
 #base-menu {
   position: absolute; right: 54px; top: 108px; width: 208px;
   display: grid; padding: 6px; border-radius: 14px;

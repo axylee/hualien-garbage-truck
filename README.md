@@ -9,7 +9,7 @@
 - **僅供個人使用**。請勿大量抓取、轉散布或用於商業用途。
 - 這個介面沒有任何保證,**可能隨時變更或失效**;失效時本站會顯示錯誤訊息。
 - 車輛位置以清潔隊車機回報為準,可能延遲或中斷,實際收運請以清潔隊公告為主。
-- 底圖可切換:內政部國土測繪中心(臺灣通用電子地圖、正射影像)、[OpenStreetMap](https://www.openstreetmap.org/copyright)、CARTO 深色底圖,皆免金鑰。要增減底圖請改 `js/config.js` 的 `baseMaps`。
+- 底圖可切換:內政部國土測繪中心(臺灣通用電子地圖、正射影像)、[OpenStreetMap](https://www.openstreetmap.org/copyright)、深色(電子地圖反相),皆免金鑰。要增減底圖請改 `js/config.js` 的 `baseMaps`。
 
 ## 功能
 

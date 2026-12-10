@@ -36,9 +36,11 @@ window.APP_CONFIG = {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> 貢獻者',
     },
     {
-      id: 'dark', name: '深色', note: '晚上看不刺眼',
-      url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> 貢獻者 &copy; <a href="https://carto.com/attributions">CARTO</a>',
+      // 沒有免金鑰的深色圖磚可用,所以拿電子地圖用 CSS 反相(樣式在 style.css 的 .tiles-dark)
+      id: 'dark', name: '深色', note: '電子地圖反相,晚上看不刺眼',
+      url: 'https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}',
+      attribution: '&copy; <a href="https://maps.nlsc.gov.tw/">內政部國土測繪中心</a>',
+      className: 'tiles-dark',
     },
   ],
   defaultBaseMap: 'emap',
