@@ -166,7 +166,11 @@
   }
   // true = 今天有收運;false = 今天沒有;null = 系統沒有站點資料,無法判斷
   function runsToday(route, day) {
-    if (!route.points.length) return null;
+    if (!route.points.length) {
+      // 沒有站點的路線(萬榮):從路線名稱括號裡的星期判讀,判讀不出來才回傳 null
+      const days = routeDays(route);
+      return days ? days.includes(day) : null;
+    }
     return route.points.some((p) => p.details.some((d) => d.days.includes(day)));
   }
   const stopTime = (point, day) => (point.details.find((d) => d.days.includes(day)) || {}).time || '';
@@ -391,15 +395,27 @@
     stopMarkers.clear();
     if (!state.filters.showStops) return;
     const { day, hhmm } = twNow();
-    for (const { route, town, color } of todaysRoutes()) {
+    // 今天有收運的路線,加上「我家」分頁勾選的路線(今天沒收運的畫成虛線)
+    const shown = todaysRoutes();
+    for (const route of allRoutes()) {
+      if (!state.myRoutes.has(routeKey(route)) || shown.some((s) => s.route === route)) continue;
+      shown.push({ route, town: TOWN_BY_ID.get(route.townId), color: ROUTE_COLORS[shown.length % ROUTE_COLORS.length], offDay: true });
+    }
+    for (const { route, town, color, offDay } of shown) {
       if (!townOn(town.id)) continue;
       const track = state.tracks.get(route.id);
       if (Array.isArray(track) && track.length > 1) {
-        L.polyline(track, { color, weight: 4, opacity: 0.55, interactive: false }).addTo(stopLayer);
+        const days = routeDays(route);
+        const line = L.polyline(track, { color, weight: offDay ? 3 : 4, opacity: offDay ? 0.5 : 0.6, dashArray: offDay ? '6 8' : null });
+        line.bindPopup(`<div class="pop"><h2>${esc(route.name)}</h2>
+          <dl><dt>鄉鎮</dt><dd>${esc(town.name)}</dd><dt>收運日</dt><dd>${days ? days.map((d) => WEEKDAYS[d]).join('、') : '不明'}${offDay ? '(今天沒有)' : ''}</dd>
+          <dt>時段</dt><dd>${esc(timeRange(route) || '不明')}</dd><dt>車輛</dt><dd>${esc(route.plate || '未指定')}</dd></dl>
+          ${route.points.length ? '' : '<p class="pop-hint">這條路線在系統裡沒有站點,只有行駛軌跡。</p>'}</div>`);
+        line.addTo(stopLayer);
       } else if (track === undefined) {
         loadTrack(route);
       }
-      for (const p of route.points) {
+      for (const p of offDay ? [] : route.points) {
         if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) continue;
         const time = stopTime(p, day);
         if (!time) continue;
@@ -437,6 +453,7 @@
       console.warn('[垃圾車地圖] 路線軌跡載入失敗', route.id, err.message);
       state.tracks.set(route.id, cached && Array.isArray(cached.pts) ? cached.pts : 'failed');
       if (cached) renderStops();
+      renderRoutes();
     }
   }
 
@@ -528,12 +545,12 @@
         html += `<details class="route" data-route="${esc(route.id)}" ${state.openRoutes.has(String(route.id)) ? 'open' : ''}>
           <summary style="--rc:${color}">
             <span class="route-dot"></span><span class="route-name">${esc(route.name)}</span><span class="route-time">${esc(timeRange(route))}</span>
-            <span class="route-sub">${esc(route.plate || '未指定車輛')}・${route.points.length} 站${eta ? '・' + esc(eta) : ''}・點一下展開站點</span>
+            <span class="route-sub">${esc(route.plate || '未指定車輛')}・${route.points.length ? `${route.points.length} 站${eta ? '・' + esc(eta) : ''}・點一下展開站點` : (state.tracks.get(route.id) === 'failed' ? '系統沒有站點也沒有軌跡,只能看車輛位置' : '系統無站點,地圖上只有路線軌跡')}</span>
           </summary>
           <ul class="stops">${stops}</ul></details>`;
       }
       if (unknown.length) {
-        html += '<p class="note">以下路線在系統裡沒有站點資料,無法判斷今天是否收運,請直接看地圖上的車輛位置:</p>';
+        html += '<p class="note">以下路線無法判斷今天是否收運,請直接看地圖上的車輛位置:</p>';
         for (const r of unknown) {
           html += `<div class="route-plain"><div class="route-name">${esc(r.name)}</div>
             <div class="route-sub">${esc(timeRange(r))}${r.plate ? '・' + esc(r.plate) : ''}</div></div>`;
@@ -844,7 +861,7 @@
     state.filters.showStops = el.chkStops.checked;
     saveFilters();
     renderStops();
-    if (state.filters.showStops && !todaysRoutes().length) toast('今天沒有含站點資料的收運路線。');
+    if (state.filters.showStops && !todaysRoutes().length && !state.myRoutes.size) toast('今天沒有收運路線。');
   });
 
   el.routeList.addEventListener('toggle', (e) => {
@@ -1097,6 +1114,8 @@
     if (e.target.checked) state.myRoutes.add(key); else state.myRoutes.delete(key);
     LS.set('gt.myRoutes', [...state.myRoutes]);
     renderHome();
+    renderStops();
+    if (e.target.checked && !state.filters.showStops) toast('到「今日路線」分頁打開路線顯示,就能在地圖上看到這條路線。');
   });
   $('#week-table').addEventListener('change', (e) => {
     if (!e.target.classList.contains('note-in')) return;
