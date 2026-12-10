@@ -14,6 +14,7 @@
  *
  * 星期:0 = 週一 … 6 = 週日。days = 有車的日子;garbage/food/recycle/glass = 各項目的收運日。
  * 萬榮鄉只有這四條路線;樂圾通裡萬榮的路線不另外列出,只取 eupRouteIds 第一條的行車軌跡與車牌。
+ * color(選填):路線在地圖上的顏色;沒指定的由程式依序配色。
  * eupRouteIds:對應到樂圾通的哪幾條路線(人工比對,不是官方對照)。
  * stops:[表定時間, 站名, 緯度, 經度];沒有座標的站只列時間。
  */
@@ -22,7 +23,7 @@ const WANRONG_ITEMS = { garbage: [0, 1, 3, 4, 5], recycle: [0, 3, 5], glass: [1,
 
 window.OFFICIAL_ROUTES = [
   {
-    id: 'wr-south', townId: 'wanrong', name: '南區路線', eupRouteIds: [4112],
+    id: 'wr-south', townId: 'wanrong', name: '南區路線', eupRouteIds: [4112], color: '#dc2626',
     days: [0, 1, 3, 4, 5], ...WANRONG_ITEMS,
     stops: [
       ['16:58', '節點 1', 23.71879, 121.40595],

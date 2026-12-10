@@ -29,16 +29,16 @@
     me: null,             // { lat, lng, acc }
     home: LS.get('gt.home', null),                    // { lat, lng, address, approx, matched }
     myRoutes: new Set(LS.get('gt.myRoutes', []).map((k) => (k === 'wanrong:4112' ? 'off:wr-south' : k)).filter((k) => !k.startsWith('wanrong:'))),     // 會到我家的路線 "townId:routeId"
-    dayNotes: LS.get('gt.dayNotes', ['', '', '', '', '', '', '']), // 週一…週日各收什麼(使用者自己補充)
     myStops: LS.get('gt.myStops', {}),                // 路線 key -> 官方站點索引(我家是哪一站)
     tab: 'cars',
     openRoutes: new Set(),
     seenUnknownStates: new Set(),
     filters: Object.assign(
-      { towns: {}, styles: {}, movingOnly: false, showStops: false },
+      { towns: {}, styles: {}, movingOnly: false, shown: {} }, // shown: 在地圖上顯示的路線
       LS.get('gt.filters', {}),
     ),
   };
+  if (!state.filters.shown || typeof state.filters.shown !== 'object') state.filters.shown = {};
 
   /* ====================== 時間 / 距離 ====================== */
 
@@ -377,16 +377,21 @@
 
   /* ====================== 路線站點圖層 ====================== */
 
-  // 要畫在地圖上的路線:今天有收運的,加上按了 ★ 的(我家的路線)
+  // 路線顏色固定:官方資料指定的優先(南區 = 紅),其餘依序取色盤(色盤裡沒有紅色系)
+  const PALETTE = ['#2563eb', '#7c3aed', '#0891b2', '#a16207', '#0f766e', '#c026d3', '#4d7c0f', '#475569', '#4338ca', '#0369a1', '#65a30d', '#7e22ce', '#155e75', '#854d0e'];
+  function lineColors() {
+    const m = new Map();
+    let i = 0;
+    for (const l of allLines()) m.set(l.key, (l.official && l.official.color) || PALETTE[i++ % PALETTE.length]);
+    return m;
+  }
+  const isShown = (key) => state.filters.shown[key] === true;
+  // 要畫在地圖上的路線:在「路線」分頁打勾的。今天沒收運的畫成虛線。
   function shownLines() {
     const { day } = twNow();
-    const out = [];
-    for (const l of allLines()) {
-      const today = l.days ? l.days.includes(day) : false;
-      if (!today && !state.myRoutes.has(l.key)) continue;
-      out.push({ line: l, today, color: ROUTE_COLORS[out.length % ROUTE_COLORS.length] });
-    }
-    return out;
+    const colors = lineColors();
+    return allLines().filter((l) => isShown(l.key))
+      .map((l) => ({ line: l, today: !!(l.days && l.days.includes(day)), color: colors.get(l.key) }));
   }
 
   function stopMarker(lat, lng, time, color, dim) {
@@ -398,7 +403,6 @@
   function renderStops() {
     stopLayer.clearLayers();
     stopMarkers.clear();
-    if (!state.filters.showStops) return;
     const { day, hhmm } = twNow();
     for (const { line, today, color } of shownLines()) {
       const town = TOWN_BY_ID.get(line.townId);
@@ -475,7 +479,7 @@
   const el = {
     status: $('#status'), error: $('#error'), summary: $('#summary'),
     filters: $('#filters'), carList: $('#car-list'), routeList: $('#route-list'),
-    refresh: $('#btn-refresh'), chkStops: $('#chk-stops'), panel: $('#panel'),
+    refresh: $('#btn-refresh'), panel: $('#panel'),
     grip: $('#sheet-grip'), body: $('#panel-body'), toast: $('#toast'),
   };
 
@@ -539,7 +543,7 @@
 
   function renderRoutes() {
     const { day, hhmm } = twNow();
-    const colors = new Map(shownLines().map((x) => [x.line.key, x.color]));
+    const colors = lineColors();
     const all = allLines();
     const lineHtml = (l, today) => {
       const town = TOWN_BY_ID.get(l.townId);
@@ -561,31 +565,33 @@
       const eta = today && l.route ? etaText(l.route) : '';
       const sub = [
         l.days ? '每週' + l.days.map((d) => DAY_CHARS[d]).join('、') : '星期不明',
+        today ? '' : '今天沒收',
         l.plate, l.style,
         count ? `${count} 站` : '沒有站點資料',
         items.length ? '今天收 ' + items.join('、') : '',
         eta,
       ].filter(Boolean).map(esc).join('・');
-      return `<details class="route" data-route="${esc(l.key)}" ${state.openRoutes.has(l.key) ? 'open' : ''}>
-        <summary style="--rc:${colors.get(l.key) || '#94a3b8'}">
-          <span class="route-dot"></span><span class="route-name">${esc(l.name)}</span><span class="route-time">${esc(l.time)}</span>
+      return `<details class="route ${today ? '' : 'off'}" data-route="${esc(l.key)}" ${state.openRoutes.has(l.key) ? 'open' : ''}>
+        <summary style="--rc:${colors.get(l.key)}">
+          <input type="checkbox" class="show-chk" data-show="${esc(l.key)}" ${isShown(l.key) ? 'checked' : ''} aria-label="在地圖上顯示 ${esc(l.name)}" title="在地圖上顯示這條路線">
+          <span class="route-name">${esc(l.name)}</span><span class="route-time">${esc(l.time)}</span>
           <button type="button" class="star" data-star="${esc(l.key)}" aria-pressed="${starred}" title="${starred ? '從我家的路線移除' : '加入我家的路線'}" aria-label="${starred ? '從我家的路線移除' : '加入我家的路線'}:${esc(l.name)}">${starred ? '★' : '☆'}</button>
           <span class="route-sub">${sub}</span>
         </summary>
         ${l.official && l.official.note ? `<p class="note">${esc(l.official.note)}</p>` : ''}
         <ul class="stops">${stops}</ul></details>`;
     };
-    let html = '<p class="note">按路線右邊的 ☆ 可以加入「我家的路線」:加入後每天都會顯示在地圖上,並列入「我家」的收運表。</p>';
+    let html = `<p class="note">打勾的路線會畫在地圖上(今天有收運是實線,沒收運是虛線)。☆ 是加入「我家的路線」。點路線名稱可以展開站點。</p>
+      <div class="show-all"><button type="button" class="btn ghost" data-showall="1">全部顯示</button><button type="button" class="btn ghost" data-showall="0">全部隱藏</button></div>`;
     for (const town of CFG.towns) {
       const entry = state.routes.get(town.id);
       const err = state.routeErrors.get(town.id);
-      const lines = all.filter((l) => l.townId === town.id);
-      const today = lines.filter((l) => l.days && l.days.includes(day)).sort((a, b) => a.time.localeCompare(b.time));
-      const others = lines.filter((l) => !today.includes(l));
-      html += `<h3 class="town-h">${esc(town.name)}・今天(${WEEKDAYS[day]})有收運</h3>`;
-      html += today.length ? today.map((l) => lineHtml(l, true)).join('') : `<p class="note">${lines.length ? '今天沒有排定的收運路線。' : err ? '班表載入失敗:' + esc(err) : '班表載入中…'}</p>`;
-      if (others.length) html += `<h3 class="town-h">${esc(town.name)}・今天沒有收運</h3>` + others.map((l) => lineHtml(l, false)).join('');
-      if (entry) html += `<p class="note">樂圾通班表取得時間:${new Date(entry.at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${err ? '(更新失敗,顯示的是已儲存的班表)' : ''}</p>`;
+      const runs = (l) => !!(l.days && l.days.includes(day));
+      const lines = all.filter((l) => l.townId === town.id)
+        .sort((a, b) => (runs(b) - runs(a)) || a.time.localeCompare(b.time));
+      html += `<h3 class="town-h">${esc(town.name)}</h3>`;
+      html += lines.length ? lines.map((l) => lineHtml(l, runs(l))).join('') : `<p class="note">${err ? '班表載入失敗:' + esc(err) : '班表載入中…'}</p>`;
+      if (entry) html += `<p class="note small">樂圾通班表取得時間:${new Date(entry.at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${err ? '(更新失敗,顯示的是已儲存的班表)' : ''}</p>`;
     }
     el.routeList.innerHTML = html;
   }
@@ -885,12 +891,13 @@
     map.once('moveend', () => marker.openPopup());
   });
 
-  el.chkStops.checked = !!state.filters.showStops;
-  el.chkStops.addEventListener('change', () => {
-    state.filters.showStops = el.chkStops.checked;
+  function setShown(key, on) {
+    if (on) state.filters.shown[key] = true; else delete state.filters.shown[key];
     saveFilters();
     renderStops();
-    if (state.filters.showStops && !shownLines().length) toast('今天沒有收運路線。');
+  }
+  el.routeList.addEventListener('change', (e) => {
+    if (e.target.classList.contains('show-chk')) setShown(e.target.dataset.show, e.target.checked);
   });
 
   el.routeList.addEventListener('toggle', (e) => {
@@ -907,16 +914,25 @@
       toast(on ? '已加入我家的路線,到「我家」分頁可以看收運表。' : '已從我家的路線移除。');
       return;
     }
+    const all = e.target.closest('[data-showall]');
+    if (all) {
+      state.filters.shown = {};
+      if (all.dataset.showall === '1') for (const l of allLines()) state.filters.shown[l.key] = true;
+      saveFilters();
+      renderRoutes();
+      renderStops();
+      return;
+    }
     const b = e.target.closest('.stop');
     if (!b) return;
-    if (!state.filters.showStops) {
-      state.filters.showStops = true;
-      el.chkStops.checked = true;
-      saveFilters();
-      renderStops();
+    const box = b.closest('details.route');
+    if (box && !isShown(box.dataset.route)) { // 點站點時自動把這條路線打勾顯示
+      setShown(box.dataset.route, true);
+      const chk = box.querySelector('.show-chk');
+      if (chk) chk.checked = true;
     }
     const marker = stopMarkers.get(b.dataset.ostop) || stopMarkers.get(String(b.dataset.point));
-    if (!marker) { toast('這條路線今天沒有收運。按 ☆ 加入我家的路線後,站點才會顯示在地圖上。'); return; }
+    if (!marker) { toast('這個站沒有座標,無法在地圖上顯示。'); return; }
     if (mqMobile.matches) setSheet('peek');
     map.flyTo(marker.getLatLng(), Math.max(map.getZoom(), 17), { duration: 0.6 });
     map.once('moveend', () => marker.openPopup());
@@ -1112,16 +1128,15 @@
   };
   function dayInfo(d, lines) {
     const on = lines.filter((l) => (l.days || []).includes(d));
-    const items = [...new Set(on.flatMap((l) => (l.official ? itemsOn(l.official, d) : [])))];
-    return { on, items };
+    const keys = ITEM_NAMES.filter(([k]) => on.some((l) => l.official && (l.official[k] || []).includes(d)));
+    return { on, keys, items: keys.map(([, n]) => n) };
   }
-  // 今天收什麼:官方登錄的項目 + 使用者自己補充的
+  // 今天收什麼(顯示在面板最上面那一行)
   function todayNote() {
-    const { day } = twNow();
-    const parts = dayInfo(day, selectedLines()).items;
-    const note = (state.dayNotes[day] || '').trim();
-    if (note) parts.push(note);
-    return parts.join('、');
+    const mine = selectedLines();
+    if (!mine.length) return '';
+    const info = dayInfo(twNow().day, mine);
+    return info.on.length ? info.items.join('、') : '';
   }
 
   function renderHome() {
@@ -1138,23 +1153,19 @@
 
     const { day } = twNow();
     const mine = selectedLines();
-    const carLine = (l) => `<div class="wk-car"><b>${esc(l.style || '收運車')}</b> ${esc(lineWhen(l))}<small>${esc(l.name)}</small></div>`;
+    const itemsHtml = (info) => (!mine.length ? '—'
+      : !info.on.length ? '<span class="it-none">沒收</span>'
+        : info.keys.length ? info.keys.map(([k, n]) => `<span class="it it-${k}">${n}</span>`).join('、') : '有車(收運項目未登錄)');
 
     const today = dayInfo(day, mine);
-    const text = todayNote();
-    $('#today-line').innerHTML = `<b>今天(${WEEKDAYS[day]})</b>${text ? '收:' + esc(text) : mine.length ? (today.on.length ? ':沒有登錄的收運項目' : ':沒有車') : ':還沒選路線'}`
+    $('#today-line').innerHTML = `<b>今天(${WEEKDAYS[day]})</b>:${mine.length ? itemsHtml(today) : '還沒選路線'}`
       + (today.on.length ? `<br>${today.on.map((l) => `${esc(l.style || '收運車')} ${esc(lineWhen(l))}`).join('<br>')}` : '');
 
     const unknownDays = mine.filter((l) => !l.days);
-    $('#week-table').innerHTML = `<table class="week"><thead><tr><th>星期</th><th>收什麼</th><th>會來的車</th></tr></thead><tbody>${
-      WEEKDAYS.map((name, d) => {
-        const info = dayInfo(d, mine);
-        return `<tr class="${d === day ? 'today' : ''}">
+    $('#week-table').innerHTML = `<table class="week"><thead><tr><th>星期</th><th>收什麼</th></tr></thead><tbody>${
+      WEEKDAYS.map((name, d) => `<tr class="${d === day ? 'today' : ''}">
         <th scope="row">${name}${d === day ? '<small>今天</small>' : ''}</th>
-        <td>${info.items.length ? `<div class="wk-items">${esc(info.items.join('、'))}</div>` : ''}
-          <input type="text" class="note-in" data-day="${d}" value="${esc(state.dayNotes[d] || '')}" placeholder="${info.items.length ? '補充' : info.on.length ? '自己填' : ''}" aria-label="${name}補充收運項目" enterkeyhint="done"></td>
-        <td>${info.on.map(carLine).join('') || '—'}</td></tr>`;
-      }).join('')
+        <td>${itemsHtml(dayInfo(d, mine))}</td></tr>`).join('')
     }</tbody></table>`
       + (unknownDays.length ? `<p class="note">無法判斷星期的路線:${unknownDays.map((l) => esc(l.name)).join('、')}</p>` : '')
       + '<p class="note small">萬榮鄉「收什麼」是依你提供的清運表;瑞穗鄉來自環境部「全國垃圾車清運路線查詢網」。萬榮各站的時間與位置來自萬榮鄉公所網站的路線圖(位置由圖推算,可能有數十公尺誤差)。請以實際為準。</p>';
@@ -1237,7 +1248,7 @@
     }
   });
   function toggleMyRoute(key, on) {
-    if (on) state.myRoutes.add(key); else state.myRoutes.delete(key);
+    if (on) { state.myRoutes.add(key); state.filters.shown[key] = true; saveFilters(); } else state.myRoutes.delete(key);
     LS.set('gt.myRoutes', [...state.myRoutes]);
     render();
     renderStops();
@@ -1245,15 +1256,6 @@
   $('#my-routes').addEventListener('click', (e) => {
     const b = e.target.closest('[data-unstar]');
     if (b) toggleMyRoute(b.dataset.unstar, false);
-  });
-  $('#week-table').addEventListener('change', (e) => {
-    if (!e.target.classList.contains('note-in')) return;
-    state.dayNotes[Number(e.target.dataset.day)] = e.target.value.trim();
-    LS.set('gt.dayNotes', state.dayNotes);
-    render();
-  });
-  $('#week-table').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target.classList.contains('note-in')) e.target.blur();
   });
   drawHome();
 

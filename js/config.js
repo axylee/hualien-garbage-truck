@@ -20,11 +20,11 @@ window.APP_CONFIG = {
 
   // 可切換的底圖(都不需要金鑰)。url 是 Leaflet 的圖磚網址樣板;
   // overlayUrl(選填)是疊在底圖上的透明圖層;className(選填)可套 CSS 濾鏡。
-  // 國土測繪中心圖層代碼:EMAP 電子地圖、EMAP6 無等高線、EMAP2 透明道路路名、PHOTO2 正射影像。
+  // 國土測繪中心圖層代碼:EMAP 電子地圖(含等高線)、EMAP6 無等高線含門牌、EMAP16 無等高線無門牌、EMAP2 透明道路路名、PHOTO2 正射影像。
   baseMaps: [
     {
-      id: 'emap', name: '電子地圖', note: '國土測繪中心,路名門牌最完整',
-      url: 'https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}',
+      id: 'emap', name: '電子地圖', note: '國土測繪中心,含門牌、無等高線',
+      url: 'https://wmts.nlsc.gov.tw/wmts/EMAP6/default/GoogleMapsCompatible/{z}/{y}/{x}', // EMAP6 = 臺灣通用電子地圖(無等高線),有門牌
       attribution: '&copy; <a href="https://maps.nlsc.gov.tw/">內政部國土測繪中心</a>',
     },
     {
