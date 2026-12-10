@@ -4,7 +4,7 @@
  * - 路線班表:由 app.js 存在 localStorage(API 是 POST,Cache API 存不了)
  * - 即時位置(樂圾通 API)與地圖圖磚:一律走網路,這裡完全不攔截
  */
-const VERSION = 'v13';
+const VERSION = 'v14';
 const CACHE = 'garbage-truck-shell-' + VERSION;
 const SHELL = [
   './',

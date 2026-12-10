@@ -34,7 +34,7 @@
     openRoutes: new Set(),
     seenUnknownStates: new Set(),
     filters: Object.assign(
-      { towns: {}, styles: {}, movingOnly: false, shown: {} }, // shown: 在地圖上顯示的路線
+      { towns: {}, styles: {}, movingOnly: false, shown: {}, showTimes: false }, // shown: 在地圖上顯示的路線;showTimes: 站點旁是否顯示時間
       LS.get('gt.filters', {}),
     ),
   };
@@ -123,11 +123,18 @@
       timeStr: raw.Log_DTime || '',
       time: parseTW(raw.Log_DTime),
       useState: raw.UseState,
+      // 引擎是否發動:取自 Log_Warm 的狀態位元(實測行駛中的車都有這個位元,停在車庫的沒有)
+      engineOn: /^[0-9a-f]+$/i.test(raw.Log_Warm || '') ? (parseInt(raw.Log_Warm, 16) & CFG.engineOnMask) !== 0 : null,
+      movedM: 0, // 和上一次更新相比移動了幾公尺(refreshTown 會填)
       raw,
     };
   }
 
   function stateInfo(car) {
+    // UseState 實測不論行駛或停車都是 3,不能用來判斷;改看引擎狀態位元與實際位移
+    if (car.movedM >= CFG.movingMeters) return { label: '行駛中', moving: true };
+    if (car.engineOn === true) return { label: '發動中', moving: true };
+    if (car.engineOn === false) return { label: '熄火', moving: false };
     const known = CFG.useStates[car.useState];
     if (known) return known;
     if (!state.seenUnknownStates.has(car.useState)) {
@@ -261,6 +268,7 @@
     const el = map.getContainer();
     el.classList.toggle('z-lt-13', z < 13);
     el.classList.toggle('z-lt-15', z < 15);
+    el.classList.toggle('hide-times', !state.filters.showTimes);
   }
   map.on('zoomend', syncZoomClass);
   syncZoomClass();
@@ -583,7 +591,8 @@
         <ul class="stops">${stops}</ul></details>`;
     };
     let html = `<p class="note">打勾的路線會畫在地圖上(今天有收運是實線,沒收運是虛線)。☆ 是加入「我家的路線」。點路線名稱可以展開站點。</p>
-      <div class="show-all"><button type="button" class="btn ghost" data-showall="1">全部顯示</button><button type="button" class="btn ghost" data-showall="0">全部隱藏</button></div>`;
+      <div class="show-all"><button type="button" class="btn ghost" data-showall="1">全部顯示</button><button type="button" class="btn ghost" data-showall="0">全部隱藏</button></div>
+      <label class="switch-row compact"><input type="checkbox" class="times-chk" ${state.filters.showTimes ? 'checked' : ''}><span>在地圖的站點旁顯示時間</span></label>`;
     for (const town of CFG.towns) {
       const entry = state.routes.get(town.id);
       const err = state.routeErrors.get(town.id);
@@ -664,7 +673,17 @@
       console.warn('[垃圾車地圖] 到站預估更新失敗', town.name, removal.reason.message);
     }
     if (cars.status === 'fulfilled') {
-      state.cars.set(town.id, { list: cars.value.map((raw) => normCar(raw, town)), at: Date.now() });
+      const prev = new Map(((state.cars.get(town.id) || {}).list || []).map((c) => [c.key, c]));
+      const list = cars.value.map((raw) => {
+        const car = normCar(raw, town);
+        const old = prev.get(car.key);
+        if (old && old.hasPos && car.hasPos) {
+          // 車機還沒回報新位置時沿用上次算出的位移,免得「行駛中」一閃一閃
+          car.movedM = car.time === old.time ? old.movedM : haversine(old, car);
+        }
+        return car;
+      });
+      state.cars.set(town.id, { list, at: Date.now() });
       state.carErrors.delete(town.id);
       return true;
     }
@@ -901,6 +920,11 @@
   }
   el.routeList.addEventListener('change', (e) => {
     if (e.target.classList.contains('show-chk')) setShown(e.target.dataset.show, e.target.checked);
+    if (e.target.classList.contains('times-chk')) {
+      state.filters.showTimes = e.target.checked;
+      saveFilters();
+      syncZoomClass();
+    }
   });
 
   el.routeList.addEventListener('toggle', (e) => {
@@ -1332,6 +1356,7 @@
         }
       }
     }
+    if (state.alerts.on && !wakeLock && !document.hidden) syncWakeLock(); // 沒拿到就每次更新再試
     for (const car of allCars()) if (car.hasPos && car.time) lastPos.set(car.key, { lat: car.lat, lng: car.lng, t: car.time });
   }
 
@@ -1406,7 +1431,9 @@
     $('#chk-alert').checked = on;
     const perm = 'Notification' in window ? Notification.permission : 'unsupported';
     $('#alert-status').textContent = !on ? '目前關閉。'
-      : '已開啟。' + (wakeLock ? '螢幕會保持常亮。' : '這個瀏覽器無法保持螢幕常亮,請自己別讓螢幕關掉。')
+      : '已開啟。' + (wakeLock ? '螢幕會保持常亮。'
+        : 'wakeLock' in navigator ? '請點一下畫面任何地方,螢幕才會保持常亮(每次重新開啟 App 後要點一次)。'
+          : '這個瀏覽器無法保持螢幕常亮,請自己別讓螢幕關掉。')
         + (perm === 'granted' ? '' : perm === 'denied' ? '系統通知被封鎖,只會在頁面上響鈴。' : perm === 'unsupported' ? '這個瀏覽器不支援系統通知,只會在頁面上響鈴。' : '');
     const { day } = twNow();
     const items = state.alerts.keys.map((key) => {
@@ -1463,6 +1490,8 @@
     if (state.alerts.on && (!audioCtx || audioCtx.state === 'suspended')) {
       try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch { /* 忽略 */ }
     }
+    // iPhone 重新開啟 App 後,要有一次點擊才允許保持螢幕常亮
+    if (state.alerts.on && !wakeLock) syncWakeLock();
   }, { passive: true });
   document.addEventListener('visibilitychange', syncWakeLock);
   syncWakeLock();

@@ -66,7 +66,14 @@ window.APP_CONFIG = {
   deadMinutes: 60,       // 最後回報超過這個時間 → 圖示變灰
   routeCacheHours: 6,    // 路線班表多久重新抓一次(離線時會一直沿用舊的)
 
-  // 已知的 UseState 值。沒列在這裡的值會被當成「行駛中」顯示,並在 console 記錄。
+  // 車輛狀態的判斷(2026-12-10 收運時段實測):
+  // - UseState 不論行駛或停車都回傳 3,不能用。
+  // - Log_Warm 是十六進位的狀態碼:行駛中/發動的車是 0040081,停在車庫的是 0040001。
+  //   所以用 0x80 這個位元當「引擎發動」。這是從資料推測的,不是官方文件。
+  engineOnMask: 0x80,
+  movingMeters: 15,      // 兩次更新之間移動超過這個距離就算「行駛中」
+
+  // Log_Warm 無法判讀時的後備:已知的 UseState 值。
   useStates: {
     3: { label: '熄火', moving: false },
   },

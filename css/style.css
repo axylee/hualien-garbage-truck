@@ -212,7 +212,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .truck.is-dead { opacity: .8; }
 .truck-label {
-  position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: -3px;
+  position: absolute; top: 50%; left: 100%; transform: translateY(-50%); margin-left: -4px;
   padding: 0 6px; border-radius: 6px; white-space: nowrap;
   font-size: 11px; font-weight: 700; line-height: 1.5; color: #17201b;
   background: rgba(255,255,255,.93); border: 1px solid var(--c);
@@ -276,7 +276,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   padding: 0 4px; font-size: 11px; font-weight: 700; box-shadow: none; font-variant-numeric: tabular-nums;
 }
 .stop-tip::before { display: none; }
-.z-lt-15 .stop-tip { display: none; }
+.z-lt-15 .stop-tip, .hide-times .stop-tip { display: none; }
+.switch-row.compact { padding: 4px 14px 10px; border-bottom: 0; font-weight: 500; font-size: 13.5px; }
 
 /* ---------- 地圖按鈕與彈出視窗 ---------- */
 .map-btns { display: flex; flex-direction: column; gap: 8px; }
