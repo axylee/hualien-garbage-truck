@@ -53,6 +53,12 @@ window.APP_CONFIG = {
   // 地址查詢時,沒寫縣市的地址會自動加上這個前綴
   geocodePrefix: '花蓮縣',
 
+  // 到站提醒:預設要提醒的站(路線代碼|站名,路線代碼見 js/official.js)。使用者可以在介面上增減。
+  defaultAlerts: ['wr-south|節點 90', 'wr-south|節點 91', 'wr-south|節點 95'],
+  alertRadiusMeters: 80,    // 車子的行進路徑離站點多近算「經過」
+  alertBeforeMinutes: 45,   // 只在表定時間前這麼久 ~ 後這麼久之間判斷
+  alertAfterMinutes: 90,
+
   idleRefreshSeconds: 120, // 沒有車在跑、也不在任何路線的表定時段內時,放慢到這個間隔
   refreshSeconds: 30,   // 即時位置更新間隔
   requestTimeoutSeconds: 15,

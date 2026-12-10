@@ -68,6 +68,18 @@
           <h3 class="town-h">本週收運表</h3>
           <p id="today-line" class="today-line"></p>
           <div id="week-table"></div>
+          <h3 class="town-h">到站提醒</h3>
+          <label class="switch-row">
+            <input type="checkbox" id="chk-alert">
+            <span>車子經過指定站點時提醒我</span>
+          </label>
+          <p id="alert-status" class="note"></p>
+          <ul id="alert-list" class="alert-list"></ul>
+          <div class="home-actions pad">
+            <button type="button" class="btn ghost" id="btn-alert-test">測試提醒</button>
+            <button type="button" class="btn ghost" id="btn-alert-reset" hidden>今天重新提醒</button>
+          </div>
+          <p class="note small">每個站一天提醒一次。只有這個頁面開著、螢幕亮著的時候才有效;手機鎖屏或切到別的 App 就收不到。要增減站點,到「路線」分頁展開路線,按站點右邊的鈴鐺。</p>
           <h3 class="town-h">我家的路線</h3>
           <div id="my-routes"></div>
         </div>
@@ -82,6 +94,13 @@
   <main id="map" aria-label="地圖"></main>
 </div>
 
+<div id="alarm" role="alertdialog" aria-labelledby="alarm-title" hidden>
+  <div class="alarm-box">
+    <p id="alarm-title" class="alarm-title">🔔 到站提醒</p>
+    <ul id="alarm-list"></ul>
+    <button type="button" class="btn" id="alarm-ok">知道了</button>
+  </div>
+</div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="anonymous"></script>

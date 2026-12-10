@@ -538,7 +538,8 @@
   }
 
   const officialStopsHtml = (stops, hhmm, id) => stops.map((st, i) => (hasCoord(st)
-    ? `<li><button type="button" class="stop ${st[0] < hhmm ? 'past' : ''}" data-ostop="off:${esc(id)}:${i}"><time>${esc(st[0])}</time><span>${esc(st[1])}</span></button></li>`
+    ? `<li class="stop-row"><button type="button" class="stop ${st[0] < hhmm ? 'past' : ''}" data-ostop="off:${esc(id)}:${i}"><time>${esc(st[0])}</time><span>${esc(st[1])}</span></button>`
+      + `<button type="button" class="bell" data-bell="${esc(id + '|' + st[1])}" aria-pressed="${state.alerts.keys.includes(id + '|' + st[1])}" title="車子經過這一站時提醒我" aria-label="${esc(st[1])} 到站提醒">🔔</button></li>`
     : `<li><div class="stop nomap ${st[0] < hhmm ? 'past' : ''}"><time>${esc(st[0])}</time><span>${esc(st[1])}(無座標)</span></div></li>`)).join('');
 
   function renderRoutes() {
@@ -602,7 +603,8 @@
     else if (state.loading) el.status.textContent = `更新中…(上次 ${clock(state.lastOk)})`;
     else if (state.lastOk) {
       const sec = pollSeconds();
-      el.status.textContent = `上次更新 ${clock(state.lastOk)}・` + (sec > CFG.refreshSeconds ? `無車行駛,每 ${sec} 秒更新` : `每 ${sec} 秒更新`);
+      el.status.textContent = `上次更新 ${clock(state.lastOk)}・` + (sec > CFG.refreshSeconds ? `無車行駛,每 ${sec} 秒更新` : `每 ${sec} 秒更新`)
+        + (state.alerts && state.alerts.on ? '・🔔' : '');
     }
     else el.status.textContent = '尚未取得資料';
     el.refresh.classList.toggle('busy', state.loading);
@@ -682,6 +684,7 @@
         return false;
       })));
       if (results.some(Boolean)) state.lastOk = Date.now();
+      checkAlerts();
     } finally {
       state.loading = false;
       render();
@@ -912,6 +915,17 @@
       const on = !state.myRoutes.has(star.dataset.star);
       toggleMyRoute(star.dataset.star, on);
       toast(on ? '已加入我家的路線,到「我家」分頁可以看收運表。' : '已從我家的路線移除。');
+      return;
+    }
+    const bell = e.target.closest('.bell');
+    if (bell) {
+      const key = bell.dataset.bell;
+      const had = state.alerts.keys.includes(key);
+      state.alerts.keys = had ? state.alerts.keys.filter((k) => k !== key) : [...state.alerts.keys, key];
+      saveAlerts();
+      bell.setAttribute('aria-pressed', String(!had));
+      renderAlerts();
+      toast(had ? '已取消這一站的提醒。' : state.alerts.on ? '車子經過這一站時會提醒你。' : '已加入。記得到「我家」分頁把到站提醒打開。');
       return;
     }
     const all = e.target.closest('[data-showall]');
@@ -1188,6 +1202,7 @@
       }
     }
     $('#my-routes').innerHTML = html;
+    if (state.alerts) renderAlerts();
   }
 
   $('#home-addr').value = (state.home && state.home.address) || '';
@@ -1258,6 +1273,199 @@
     if (b) toggleMyRoute(b.dataset.unstar, false);
   });
   drawHome();
+
+  /* ====================== 到站提醒(只在這個頁面開著時有效) ====================== */
+
+  // 提醒的站以「路線代碼|站名」記錄,例如 "wr-south|節點 90"
+  state.alerts = Object.assign({ on: false, keys: (CFG.defaultAlerts || []).slice() }, LS.get('gt.alerts', {}));
+  state.alertFired = LS.get('gt.alertFired', { date: '', keys: [] });
+  const saveAlerts = () => LS.set('gt.alerts', state.alerts);
+  const twDate = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const lastPos = new Map(); // car.key -> { lat, lng, t }:上一次更新時的位置
+  let audioCtx = null;
+  let wakeLock = null;
+  let alarmTimer = null;
+
+  function alertStop(key) {
+    const [oid, name] = key.split('|');
+    const o = OFFICIAL.find((x) => x.id === oid);
+    const st = o && o.stops && o.stops.find((s) => s[1] === name);
+    return st ? { o, st } : null;
+  }
+  function firedToday(key) {
+    if (state.alertFired.date !== twDate()) state.alertFired = { date: twDate(), keys: [] };
+    return state.alertFired.keys.includes(key);
+  }
+
+  // 點 p 到線段 a–b 的距離(公尺)。車子每 30 秒才回報一次,用線段才不會「跳過」站點。
+  function distToSegment(p, a, b) {
+    const rad = Math.PI / 180, R = 6371000, cos = Math.cos(p.lat * rad);
+    const xy = (q) => [(q.lng - p.lng) * rad * cos * R, (q.lat - p.lat) * rad * R];
+    const [ax, ay] = xy(a), [bx, by] = xy(b);
+    const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+    return Math.hypot(ax + t * dx, ay + t * dy);
+  }
+
+  function checkAlerts() {
+    const { day, hhmm } = twNow();
+    const now = toMin(hhmm);
+    const before = CFG.alertBeforeMinutes ?? 45, after = CFG.alertAfterMinutes ?? 90, radius = CFG.alertRadiusMeters ?? 80;
+    if (state.alerts.on) {
+      for (const key of state.alerts.keys) {
+        if (firedToday(key)) continue;
+        const hit = alertStop(key);
+        if (!hit || !hasCoord(hit.st) || !officialDays(hit.o).includes(day)) continue;
+        const t = toMin(hit.st[0]);
+        if (now < t - before || now > t + after) continue; // 只在表定時間前後才判斷,避免回程或別的班次誤報
+        const stop = { lat: hit.st[2], lng: hit.st[3] };
+        const entry = state.cars.get(hit.o.townId);
+        for (const car of (entry ? entry.list : [])) {
+          if (!car.hasPos || freshness(car) === 'dead') continue;
+          const prev = lastPos.get(car.key);
+          const moved = prev ? haversine(prev, car) : 0;
+          if (!isMoving(car) && moved < 20) continue; // 停著沒動的車不算
+          const usable = prev && car.time - prev.t < 5 * 60e3 && moved < 2500;
+          const d = usable ? distToSegment(stop, prev, car) : haversine(stop, car);
+          if (d <= radius) { fireAlert(key, hit, car); break; }
+        }
+      }
+    }
+    for (const car of allCars()) if (car.hasPos && car.time) lastPos.set(car.key, { lat: car.lat, lng: car.lng, t: car.time });
+  }
+
+  function beep() {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const t0 = audioCtx.currentTime;
+      [0, 0.28, 0.56].forEach((dt, i) => {
+        const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+        osc.type = 'square'; osc.frequency.value = i === 2 ? 1175 : 880;
+        gain.gain.setValueAtTime(0.0001, t0 + dt);
+        gain.gain.exponentialRampToValueAtTime(0.35, t0 + dt + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.22);
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(t0 + dt); osc.stop(t0 + dt + 0.24);
+      });
+    } catch { /* 沒有音訊或尚未有使用者互動 */ }
+  }
+
+  function showAlarm(title, body) {
+    const box = $('#alarm');
+    $('#alarm-list').insertAdjacentHTML('beforeend', `<li><b>${esc(title)}</b><span>${esc(body)}</span></li>`);
+    box.hidden = false;
+    let n = 0;
+    clearInterval(alarmTimer);
+    const ring = () => { beep(); if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 500]); if (++n >= 10) clearInterval(alarmTimer); };
+    ring();
+    alarmTimer = setInterval(ring, 2500); // 響到按下「知道了」,最多約 25 秒
+  }
+  $('#alarm-ok').addEventListener('click', () => {
+    clearInterval(alarmTimer);
+    $('#alarm').hidden = true;
+    $('#alarm-list').innerHTML = '';
+  });
+
+  async function systemNotify(title, body, tag) {
+    try {
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+      const opts = { body, tag, renotify: true, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' };
+      if (reg && reg.showNotification) await reg.showNotification(title, opts); else new Notification(title, opts);
+    } catch { /* 有些瀏覽器不支援,頁面上的提醒照樣會出現 */ }
+  }
+
+  function fireAlert(key, hit, car) {
+    state.alertFired.keys.push(key);
+    LS.set('gt.alertFired', state.alertFired);
+    const title = `垃圾車到 ${hit.st[1]} 了`;
+    const body = `${hit.o.name}・表定 ${hit.st[0]}・${car.style} ${car.plate}・現在 ${twNow().hhmm}`;
+    showAlarm(title, body);
+    systemNotify(title, body, key);
+    renderAlerts();
+  }
+
+  async function syncWakeLock() {
+    try {
+      if (state.alerts.on && !document.hidden && 'wakeLock' in navigator) {
+        if (!wakeLock) {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wakeLock.addEventListener('release', () => { wakeLock = null; renderAlerts(); });
+        }
+      } else if (wakeLock) {
+        const w = wakeLock; wakeLock = null; await w.release();
+      }
+    } catch { wakeLock = null; }
+    renderAlerts();
+  }
+
+  function renderAlerts() {
+    const on = state.alerts.on;
+    $('#chk-alert').checked = on;
+    const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+    $('#alert-status').textContent = !on ? '目前關閉。'
+      : '已開啟。' + (wakeLock ? '螢幕會保持常亮。' : '這個瀏覽器無法保持螢幕常亮,請自己別讓螢幕關掉。')
+        + (perm === 'granted' ? '' : perm === 'denied' ? '系統通知被封鎖,只會在頁面上響鈴。' : perm === 'unsupported' ? '這個瀏覽器不支援系統通知,只會在頁面上響鈴。' : '');
+    const { day } = twNow();
+    const items = state.alerts.keys.map((key) => {
+      const hit = alertStop(key);
+      if (!hit) return `<li><span>${esc(key)}(資料裡找不到這個站)</span><button type="button" class="btn ghost" data-alert-del="${esc(key)}">移除</button></li>`;
+      const today = officialDays(hit.o).includes(day);
+      const stateText = !hasCoord(hit.st) ? '這個站沒有座標,無法判斷' : firedToday(key) ? '今天已提醒' : today ? '今天等待中' : '今天沒收運';
+      return `<li><span><b>${esc(hit.st[1])}</b>・${esc(hit.o.name)}・表定 ${esc(hit.st[0])}<small>${stateText}</small></span>
+        <button type="button" class="btn ghost" data-alert-del="${esc(key)}">移除</button></li>`;
+    }).join('');
+    $('#alert-list').innerHTML = items || '<li><span>還沒有指定站點。到「路線」分頁展開路線,按站點右邊的鈴鐺。</span></li>';
+    const fired = state.alertFired.date === twDate() && state.alertFired.keys.length;
+    $('#btn-alert-reset').hidden = !fired;
+  }
+
+  $('#chk-alert').addEventListener('change', async (e) => {
+    state.alerts.on = e.target.checked;
+    saveAlerts();
+    if (state.alerts.on) {
+      beep(); // 趁使用者點擊時啟用音訊
+      if ('Notification' in window && Notification.permission === 'default') {
+        try { await Notification.requestPermission(); } catch { /* 忽略 */ }
+      }
+      for (const l of allLines()) { // 把有提醒的路線軌跡先載好、畫出來
+        if (l.official && state.alerts.keys.some((k) => k.startsWith(l.official.id + '|'))) state.filters.shown[l.key] = true;
+      }
+      saveFilters();
+      renderRoutes();
+      renderStops();
+    }
+    await syncWakeLock();
+    schedule();
+  });
+  $('#btn-alert-test').addEventListener('click', () => {
+    showAlarm('測試:垃圾車到 節點 90 了', '這是測試提醒。實際提醒長這樣,會響到你按「知道了」。');
+    systemNotify('測試:垃圾車到 節點 90 了', '這是測試提醒。', 'test');
+  });
+  $('#btn-alert-reset').addEventListener('click', () => {
+    state.alertFired = { date: twDate(), keys: [] };
+    LS.set('gt.alertFired', state.alertFired);
+    renderAlerts();
+    toast('已重設,今天會再提醒一次。');
+  });
+  $('#alert-list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-alert-del]');
+    if (!b) return;
+    state.alerts.keys = state.alerts.keys.filter((k) => k !== b.dataset.alertDel);
+    saveAlerts();
+    renderAlerts();
+    renderRoutes();
+  });
+  // 重新整理頁面後音訊需要再一次使用者互動才能發聲
+  document.addEventListener('pointerdown', () => {
+    if (state.alerts.on && (!audioCtx || audioCtx.state === 'suspended')) {
+      try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch { /* 忽略 */ }
+    }
+  }, { passive: true });
+  document.addEventListener('visibilitychange', syncWakeLock);
+  syncWakeLock();
 
   /* ====================== 啟動 ====================== */
 

@@ -153,6 +153,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .route-sub { grid-column: 2 / 4; font-size: 12.5px; color: var(--fg-2); }
 .route-plain { padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .stops { list-style: none; margin: 0; padding: 0 0 8px; }
+.stop-row { display: flex; align-items: center; }
+.stop-row .stop { flex: 1; min-width: 0; }
+.bell { flex: none; width: 44px; height: 38px; border: 0; background: transparent; font-size: 17px; filter: grayscale(1); opacity: .35; border-radius: 10px; }
+.bell[aria-pressed="true"] { filter: none; opacity: 1; background: color-mix(in srgb, #f59e0b 22%, transparent); }
+.bell:focus-visible { outline: 3px solid #60a5fa; outline-offset: -2px; }
+.alert-list { list-style: none; margin: 0; padding: 0; }
+.alert-list li { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.alert-list small { display: block; color: var(--fg-2); font-size: 12px; }
+.home-actions.pad { padding: 10px 14px 0; }
+#alarm { position: fixed; inset: 0; z-index: 4000; display: grid; place-items: center; padding: 20px; background: rgba(0,0,0,.55); }
+.alarm-box { width: min(440px, 100%); padding: 20px; border-radius: 18px; background: #fff7ed; color: #431407; border: 3px solid #ea580c; box-shadow: 0 10px 40px rgba(0,0,0,.5); display: grid; gap: 12px; animation: alarm-pop .5s ease-in-out infinite alternate; }
+@keyframes alarm-pop { to { border-color: #facc15; } }
+@media (prefers-reduced-motion: reduce) { .alarm-box { animation: none; } }
+.alarm-title { margin: 0; font-size: 20px; font-weight: 800; }
+#alarm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+#alarm-list b { display: block; font-size: 22px; line-height: 1.25; }
+#alarm-list span { font-size: 14.5px; }
+.alarm-box .btn { min-height: 52px; font-size: 18px; background: #c2410c; border-color: #c2410c; color: #fff; }
 .stop { display: grid; grid-template-columns: 3.4em 1fr; gap: 8px; width: 100%; padding: 7px 14px 7px 38px; border: 0; background: transparent; text-align: left; font-size: 13.5px; }
 .stop:hover { background: var(--bg-2); }
 .stop time { font-variant-numeric: tabular-nums; font-weight: 700; }
