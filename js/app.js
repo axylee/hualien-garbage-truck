@@ -612,7 +612,7 @@
     else if (state.loading) el.status.textContent = `更新中…(上次 ${clock(state.lastOk)})`;
     else if (state.lastOk) {
       const sec = pollSeconds();
-      el.status.textContent = `上次更新 ${clock(state.lastOk)}・` + (sec > CFG.refreshSeconds ? `無車行駛,每 ${sec} 秒更新` : `每 ${sec} 秒更新`)
+      el.status.textContent = `上次更新 ${clock(state.lastOk)}・` + (sec > CFG.refreshSeconds ? `無車行駛,每 ${sec >= 120 ? Math.round(sec / 60) + ' 分鐘' : sec + ' 秒'}更新` : `每 ${sec} 秒更新`)
         + (state.alerts && state.alerts.on ? '・🔔' : '');
     }
     else el.status.textContent = '尚未取得資料';
