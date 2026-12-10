@@ -45,11 +45,15 @@ window.APP_CONFIG = {
       attribution: '&copy; <a href="https://maps.nlsc.gov.tw/">內政部國土測繪中心</a>',
       className: 'tiles-dark',
       overlayUrl: 'https://wmts.nlsc.gov.tw/wmts/ROAD/default/GoogleMapsCompatible/{z}/{y}/{x}', // 淺色道路線,疊上去才看得清楚
-      overlayOpacity: 0.75,
+      overlayOpacity: 0.3,
     },
   ],
   defaultBaseMap: 'emap',
 
+  // 地址查詢時,沒寫縣市的地址會自動加上這個前綴
+  geocodePrefix: '花蓮縣',
+
+  idleRefreshSeconds: 120, // 沒有車在跑、也不在任何路線的表定時段內時,放慢到這個間隔
   refreshSeconds: 30,   // 即時位置更新間隔
   requestTimeoutSeconds: 15,
   staleMinutes: 5,       // 最後回報超過這個時間 → 標示「訊號延遲」

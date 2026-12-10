@@ -38,6 +38,7 @@
         <div class="tabs" role="tablist">
           <button type="button" role="tab" class="tab" data-tab="cars" aria-selected="true">車輛</button>
           <button type="button" role="tab" class="tab" data-tab="routes" aria-selected="false">今日路線</button>
+          <button type="button" role="tab" class="tab" data-tab="home" aria-selected="false">我家</button>
         </div>
       </div>
 
@@ -52,6 +53,27 @@
             <span>在地圖上顯示今日路線站點與表定時間</span>
           </label>
           <div id="route-list"></div>
+        </div>
+        <div id="tab-home" hidden>
+          <form id="home-form" class="home-form">
+            <label for="home-addr">我家的地址</label>
+            <div class="home-row">
+              <input id="home-addr" type="text" autocomplete="street-address" enterkeyhint="search" placeholder="例:瑞穗鄉○○村○○路 12 號">
+              <button type="submit" class="btn" id="btn-home-search">查詢</button>
+            </div>
+            <p id="home-status" class="note"></p>
+            <div class="home-actions">
+              <button type="button" class="btn ghost" id="btn-home-pick">在地圖上點選位置</button>
+              <button type="button" class="btn ghost" id="btn-home-show" hidden>看我家</button>
+              <button type="button" class="btn ghost" id="btn-home-clear" hidden>移除</button>
+            </div>
+            <p class="note small">地址與下面的表格只存在這台裝置上。按「查詢」時,地址會送到 OpenStreetMap 的地址查詢服務(Nominatim)。</p>
+          </form>
+          <h3 class="town-h">本週收運表</h3>
+          <p id="today-line" class="today-line"></p>
+          <div id="week-table"></div>
+          <h3 class="town-h">會到我家的路線</h3>
+          <div id="my-routes"></div>
         </div>
         <footer class="credit">
           資料來源:樂圾通(弋揚科技)未公開介面,僅供個人使用,可能隨時失效。

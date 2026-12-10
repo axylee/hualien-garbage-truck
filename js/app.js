@@ -27,6 +27,9 @@
     lastOk: null,
     loading: false,
     me: null,             // { lat, lng, acc }
+    home: LS.get('gt.home', null),                    // { lat, lng, address, approx, matched }
+    myRoutes: new Set(LS.get('gt.myRoutes', [])),     // 會到我家的路線 "townId:routeId"
+    dayNotes: LS.get('gt.dayNotes', ['', '', '', '', '', '', '']), // 週一…週日各收什麼(使用者自己填)
     tab: 'cars',
     openRoutes: new Set(),
     seenUnknownStates: new Set(),
@@ -311,7 +314,9 @@
   function popupHtml(car) {
     const info = stateInfo(car);
     const stateNote = info.unknown ? `(UseState ${esc(car.useState)})` : '';
-    const dist = state.me && car.hasPos ? `<dt>距離我</dt><dd>直線 ${fmtDist(haversine(state.me, car))}</dd>` : '';
+    let dist = '';
+    if (car.hasPos && state.home) dist += `<dt>離我家</dt><dd>直線 ${fmtDist(haversine(state.home, car))}</dd>`;
+    if (car.hasPos && state.me) dist += `<dt>離我現在</dt><dd>直線 ${fmtDist(haversine(state.me, car))}</dd>`;
     return `<div class="pop">
       <h2>${esc(car.plate)}</h2>
       <div>${badgesHtml(car)} ${stateNote}</div>
@@ -457,12 +462,17 @@
       <div class="filter-row"><span>狀態</span>${chip('movingOnly', '1', '只看行駛中', state.filters.movingOnly)}</div>`;
   }
 
+  // 距離的基準點:有設定我家就用我家,否則用 GPS 位置
+  const refPoint = () => state.home || state.me;
+  const refLabel = () => (state.home ? '離家' : '距我');
+
   function sortCars(cars) {
+    const ref = refPoint();
     const rank = (c) => (isMoving(c) ? 0 : freshness(c) === 'dead' ? 2 : 1);
     return cars.slice().sort((a, b) => {
-      if (state.me) {
-        const da = a.hasPos ? haversine(state.me, a) : Infinity;
-        const db = b.hasPos ? haversine(state.me, b) : Infinity;
+      if (ref) {
+        const da = a.hasPos ? haversine(ref, a) : Infinity;
+        const db = b.hasPos ? haversine(ref, b) : Infinity;
         if (da !== db) return da - db;
       }
       return rank(a) - rank(b)
@@ -482,7 +492,7 @@
       return;
     }
     el.carList.innerHTML = sortCars(cars).map((car) => {
-      const dist = state.me && car.hasPos ? `<span class="car-dist">${fmtDist(haversine(state.me, car))}</span>` : '<span></span>';
+      const dist = refPoint() && car.hasPos ? `<span class="car-dist"><small>${refLabel()}</small> ${fmtDist(haversine(refPoint(), car))}</span>` : '<span></span>';
       return `<li><button type="button" class="car ${freshness(car) === 'dead' ? 'is-dead' : ''}" data-key="${esc(car.key)}">
         <span class="car-icon">${truckHtml(car, false)}</span>
         <span class="car-title">${esc(car.plate)} <small>${esc(car.style)}・${esc(car.town.name)}</small></span>
@@ -538,7 +548,10 @@
     const failed = CFG.towns.filter((t) => state.carErrors.has(t.id));
     if (state.loading && !state.lastOk) el.status.textContent = '正在取得車輛位置…';
     else if (state.loading) el.status.textContent = `更新中…(上次 ${clock(state.lastOk)})`;
-    else if (state.lastOk) el.status.textContent = `上次更新 ${clock(state.lastOk)}・每 ${CFG.refreshSeconds} 秒更新`;
+    else if (state.lastOk) {
+      const sec = pollSeconds();
+      el.status.textContent = `上次更新 ${clock(state.lastOk)}・` + (sec > CFG.refreshSeconds ? `無車行駛,每 ${sec} 秒更新` : `每 ${sec} 秒更新`);
+    }
     else el.status.textContent = '尚未取得資料';
     el.refresh.classList.toggle('busy', state.loading);
 
@@ -559,11 +572,14 @@
     renderFilters();
     renderCarList(cars);
     renderRoutes();
+    renderHome();
     renderStatus();
     const moving = total.filter(isMoving).length;
+    const note = todayNote();
     el.summary.textContent = total.length
-      ? `共 ${total.length} 台・行駛中 ${moving} 台` + (cars.length !== total.length ? `・顯示 ${cars.length} 台` : '')
-        + (state.me ? '・依距離排序' : '')
+      ? (note ? `今天收 ${note}・` : '') + `共 ${total.length} 台・行駛中 ${moving} 台`
+        + (cars.length !== total.length ? `・顯示 ${cars.length} 台` : '')
+        + (refPoint() ? (state.home ? '・依離家距離排序' : '・依距離排序') : '')
       : '尚無車輛資料';
   }
 
@@ -621,10 +637,27 @@
     }
   }
 
+  // 有車在跑、或現在落在任何一條路線的表定時段(提前 15 分鐘)內 → 正常頻率;
+  // 其餘時間(車都熄火停在車庫)放慢,減少對樂圾通伺服器的請求。
+  function pollSeconds() {
+    const idle = CFG.idleRefreshSeconds || CFG.refreshSeconds;
+    if (idle <= CFG.refreshSeconds || allCars().some(isMoving)) return CFG.refreshSeconds;
+    const { day, hhmm } = twNow();
+    const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+    const now = toMin(hhmm);
+    for (const r of allRoutes()) {
+      if (!r.start || !r.end) continue;
+      const days = routeDays(r);
+      if (days && !days.includes(day)) continue;
+      if (now >= toMin(r.start) - 15 && now <= toMin(r.end)) return CFG.refreshSeconds;
+    }
+    return idle;
+  }
+
   function schedule() {
     clearTimeout(pollTimer);
     if (document.hidden) return; // 分頁在背景時暫停輪詢
-    pollTimer = setTimeout(refresh, CFG.refreshSeconds * 1000);
+    pollTimer = setTimeout(refresh, pollSeconds() * 1000);
   }
 
   async function loadRoutes() {
@@ -697,6 +730,7 @@
   function fitAll() {
     const pts = visibleCars().filter((c) => c.hasPos).map((c) => [c.lat, c.lng]);
     if (state.me) pts.push([state.me.lat, state.me.lng]);
+    if (state.home) pts.push([state.home.lat, state.home.lng]);
     if (!pts.length) { toast('目前沒有可顯示的車輛。'); return; }
     map.flyToBounds(L.latLngBounds(pts).pad(0.15), { ...fitPadding(), maxZoom: 16, duration: 0.6 });
   }
@@ -773,6 +807,8 @@
     for (const b of document.querySelectorAll('.tab')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
     $('#tab-cars').hidden = tab !== 'cars';
     $('#tab-routes').hidden = tab !== 'routes';
+    $('#tab-home').hidden = tab !== 'home';
+    if (tab === 'home') renderHome();
     el.body.scrollTop = 0;
   }
   document.querySelector('.tabs').addEventListener('click', (e) => {
@@ -859,6 +895,219 @@
   const onLayoutChange = () => { setSheet(sheet.pos); map.invalidateSize(); };
   window.addEventListener('resize', onLayoutChange);
   mqMobile.addEventListener('change', onLayoutChange);
+
+  /* ====================== 我家:地址、標記、收運表 ====================== */
+
+  let homeMarker = null;
+  let pickingHome = false;
+  const saveHome = () => LS.set('gt.home', state.home);
+
+  function drawHome() {
+    if (!state.home) {
+      if (homeMarker) { map.removeLayer(homeMarker); homeMarker = null; }
+      return;
+    }
+    const ll = [state.home.lat, state.home.lng];
+    if (homeMarker) { homeMarker.setLatLng(ll); return; }
+    homeMarker = L.marker(ll, {
+      draggable: true, zIndexOffset: 1500, title: '我家(可拖曳調整位置)', alt: '我家',
+      icon: L.divIcon({ className: 'truck-wrap', html: '<div class="home-dot">家</div>', iconSize: [34, 34], iconAnchor: [17, 17], popupAnchor: [0, -16] }),
+    });
+    homeMarker.bindPopup(() => `<div class="pop"><h2>我家</h2><div>${esc(state.home.address || '')}</div>
+      <p class="pop-hint">位置不準的話,按住這個圖示拖到正確的地方。</p></div>`);
+    homeMarker.on('dragend', () => {
+      const p = homeMarker.getLatLng();
+      state.home = { ...state.home, lat: p.lat, lng: p.lng, approx: false };
+      saveHome();
+      render();
+      toast('已更新我家的位置。');
+    });
+    homeMarker.addTo(map);
+  }
+
+  // 免金鑰的地址查詢只有 OpenStreetMap 的 Nominatim 可用;鄉下門牌常查不到,
+  // 所以依序退到「路/聚落 → 村里 → 鄉鎮」,再讓使用者拖曳圖示修正。
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function geocode(address) {
+    const full = /[縣市]/.test(address) ? address : (CFG.geocodePrefix || '') + address;
+    const tries = [
+      full,
+      full.replace(/\d+\s*(?:[-之]\s*\d+)?\s*號.*$/, ''),
+      (full.match(/^.*?[村里]/) || [])[0],
+      (full.match(/^.+?[縣市].+?[鄉鎮市區]/) || [])[0],
+    ].filter((q, i, arr) => q && arr.indexOf(q) === i);
+    for (let i = 0; i < tries.length; i++) {
+      if (i) await sleep(1100); // Nominatim 使用規範:每秒最多一次
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), CFG.requestTimeoutSeconds * 1000);
+      try {
+        const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=tw&accept-language=zh-TW&q='
+          + encodeURIComponent(tries[i]);
+        const res = await fetch(url, { signal: ctl.signal });
+        if (!res.ok) throw new Error('地址查詢服務回應 HTTP ' + res.status);
+        const hit = (await res.json())[0];
+        if (hit && Number.isFinite(Number(hit.lat)) && Number.isFinite(Number(hit.lon))) {
+          const exact = i === 0 && ['house', 'building', 'house_number'].includes(hit.addresstype || hit.type);
+          return { lat: Number(hit.lat), lng: Number(hit.lon), exact, matched: hit.name || tries[i] };
+        }
+      } catch (err) {
+        if (err.name === 'AbortError') throw new Error('地址查詢逾時');
+        if (err instanceof TypeError) throw new Error('無法連線到地址查詢服務');
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return null;
+  }
+
+  function setHome(home, zoom) {
+    state.home = home;
+    saveHome();
+    drawHome();
+    render();
+    if (home) map.flyTo([home.lat, home.lng], Math.max(map.getZoom(), zoom || 16), { duration: 0.6 });
+  }
+
+  // 路線在星期幾收運:有站點的看班表;沒站點的(萬榮)從路線名稱括號裡的「一、五」判讀
+  function routeDays(route) {
+    if (route.points.length) {
+      const days = new Set();
+      for (const p of route.points) for (const d of p.details) for (const x of d.days) days.add(x);
+      return [...days].sort();
+    }
+    const m = route.name.match(/[(（]([^()（）]*)[)）]\s*$/);
+    if (!m) return null;
+    const days = [...m[1]].map((ch) => '一二三四五六日'.indexOf(ch)).filter((i) => i >= 0);
+    return days.length ? [...new Set(days)].sort() : null;
+  }
+  const routeKey = (r) => r.townId + ':' + r.id;
+  function routeCarStyle(route) {
+    const entry = state.cars.get(route.townId);
+    const car = entry && entry.list.find((c) => c.unicode === route.carUnicode);
+    return car ? car.style : '';
+  }
+  function allRoutes() {
+    const out = [];
+    for (const town of CFG.towns) {
+      const entry = state.routes.get(town.id);
+      if (entry) for (const r of entry.list) out.push(r);
+    }
+    return out;
+  }
+  const todayNote = () => (state.dayNotes[twNow().day] || '').trim();
+
+  function renderHome() {
+    const box = $('#tab-home');
+    const active = document.activeElement;
+    if (active && box.contains(active) && active.type === 'text') return; // 正在打字時不重畫
+
+    const h = state.home;
+    $('#home-status').textContent = !h ? '尚未設定。輸入地址後按「查詢」,或直接在地圖上點選。'
+      : h.approx ? `⚠ 找不到精確門牌,先標在「${h.matched || '附近'}」。請把地圖上淡藍色的「家」圖示拖到你家的實際位置(切到航照圖比較好找)。`
+        : '已設定。位置不準的話,可以拖曳地圖上淡藍色的「家」圖示。';
+    $('#btn-home-show').hidden = !h;
+    $('#btn-home-clear').hidden = !h;
+
+    const { day } = twNow();
+    const mine = allRoutes().filter((r) => state.myRoutes.has(routeKey(r)));
+    const carsOn = (d) => mine.filter((r) => (routeDays(r) || []).includes(d));
+    const carLine = (r) => `<div class="wk-car"><b>${esc(routeCarStyle(r) || '收運車')}</b> ${esc(timeRange(r))}<small>${esc(r.name)}</small></div>`;
+
+    const note = todayNote();
+    const todayCars = carsOn(day);
+    $('#today-line').innerHTML = `<b>今天(${WEEKDAYS[day]})</b>${note ? '收:' + esc(note) : ':還沒填收運項目'}`
+      + (todayCars.length ? `<br>${todayCars.map((r) => `${esc(routeCarStyle(r) || '收運車')} ${esc(timeRange(r))}`).join('、')}` : mine.length ? '<br>今天沒有車' : '');
+
+    $('#week-table').innerHTML = `<table class="week"><thead><tr><th>星期</th><th>收什麼</th><th>會來的車</th></tr></thead><tbody>${
+      WEEKDAYS.map((name, d) => `<tr class="${d === day ? 'today' : ''}">
+        <th scope="row">${name}${d === day ? '<small>今天</small>' : ''}</th>
+        <td><input type="text" class="note-in" data-day="${d}" value="${esc(state.dayNotes[d] || '')}" placeholder="例:垃圾、回收" aria-label="${name}收什麼" enterkeyhint="done"></td>
+        <td>${carsOn(d).map(carLine).join('') || '—'}</td></tr>`).join('')
+    }</tbody></table>`
+      + (mine.some((r) => !routeDays(r)) ? `<p class="note">無法判斷星期的路線:${mine.filter((r) => !routeDays(r)).map((r) => esc(r.name)).join('、')}</p>` : '')
+      + (mine.length ? '' : '<p class="note">在下面勾選會到你家的路線,「會來的車」就會自動填入。</p>');
+
+    let html = '';
+    for (const town of CFG.towns) {
+      const entry = state.routes.get(town.id);
+      html += `<h4 class="town-h">${esc(town.name)}</h4>`;
+      if (!entry) { html += '<p class="note">班表載入中…</p>'; continue; }
+      for (const r of entry.list) {
+        const days = routeDays(r);
+        const dayText = days ? days.map((d) => WEEKDAYS[d]).join('、') : '星期不明';
+        html += `<label class="my-route"><input type="checkbox" data-route="${esc(routeKey(r))}" ${state.myRoutes.has(routeKey(r)) ? 'checked' : ''}>
+          <span><b>${esc(r.name)}</b><small>${esc(dayText)}・${esc(timeRange(r))}${r.plate ? '・' + esc(r.plate) : ''}${routeCarStyle(r) ? '・' + esc(routeCarStyle(r)) : ''}</small></span></label>`;
+      }
+    }
+    $('#my-routes').innerHTML = html;
+  }
+
+  $('#home-addr').value = (state.home && state.home.address) || '';
+  $('#home-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const addr = $('#home-addr').value.trim();
+    if (!addr) { toast('請先輸入地址。'); return; }
+    const btn = $('#btn-home-search');
+    btn.disabled = true;
+    $('#home-status').textContent = '查詢中…(找不到門牌時會逐步放寬,最多約 5 秒)';
+    try {
+      const hit = await geocode(addr);
+      btn.disabled = false;
+      $('#home-addr').blur();
+      if (!hit) {
+        $('#home-status').textContent = '找不到這個地址。請按「在地圖上點選位置」直接指定你家。';
+        return;
+      }
+      setHome({ lat: hit.lat, lng: hit.lng, address: addr, approx: !hit.exact, matched: hit.matched }, hit.exact ? 17 : 15);
+      if (mqMobile.matches) setSheet('peek');
+      toast(hit.exact ? '已在地圖上標出我家。' : '只找到大概位置,請拖曳「家」圖示到正確的地方。');
+    } catch (err) {
+      btn.disabled = false;
+      $('#home-status').textContent = `查詢失敗(${err.message})。可以改按「在地圖上點選位置」。`;
+    }
+  });
+  $('#btn-home-pick').addEventListener('click', () => {
+    pickingHome = true;
+    map.getContainer().classList.add('picking');
+    if (mqMobile.matches) setSheet('peek');
+    toast('請在地圖上點一下你家的位置。');
+  });
+  map.on('click', (e) => {
+    if (!pickingHome) return;
+    pickingHome = false;
+    map.getContainer().classList.remove('picking');
+    const address = $('#home-addr').value.trim() || (state.home && state.home.address) || '';
+    setHome({ lat: e.latlng.lat, lng: e.latlng.lng, address, approx: false }, map.getZoom());
+    toast('已設定我家的位置,可以再拖曳微調。');
+  });
+  $('#btn-home-show').addEventListener('click', () => {
+    if (!state.home) return;
+    if (mqMobile.matches) setSheet('peek');
+    map.flyTo([state.home.lat, state.home.lng], Math.max(map.getZoom(), 16), { duration: 0.6 });
+  });
+  $('#btn-home-clear').addEventListener('click', () => {
+    $('#home-addr').value = '';
+    setHome(null);
+    toast('已移除我家的位置。');
+  });
+  $('#my-routes').addEventListener('change', (e) => {
+    const key = e.target.dataset && e.target.dataset.route;
+    if (!key) return;
+    if (e.target.checked) state.myRoutes.add(key); else state.myRoutes.delete(key);
+    LS.set('gt.myRoutes', [...state.myRoutes]);
+    renderHome();
+  });
+  $('#week-table').addEventListener('change', (e) => {
+    if (!e.target.classList.contains('note-in')) return;
+    state.dayNotes[Number(e.target.dataset.day)] = e.target.value.trim();
+    LS.set('gt.dayNotes', state.dayNotes);
+    render();
+  });
+  $('#week-table').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.classList.contains('note-in')) e.target.blur();
+  });
+  drawHome();
 
   /* ====================== 啟動 ====================== */
 
