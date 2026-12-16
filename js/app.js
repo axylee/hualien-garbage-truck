@@ -1324,14 +1324,12 @@
     const st = o && o.stops && o.stops.find((s) => s[1] === name);
     return st ? { o, st } : null;
   }
-  // 已提醒過的記錄是「站|車」:同一站每台車各提醒一次。
-  // 不鎖定某一台車,是因為垃圾車的 GPS 有時整趟卡住,這時至少還有跟著跑的回收車會觸發。
-  function firedList() {
+  // 每個站一天只提醒一次,由第一台經過的車觸發,不鎖定哪一台:
+  // 垃圾車的 GPS 有時整趟卡住,這時跟著跑的回收車還是會觸發。
+  function firedToday(key) {
     if (state.alertFired.date !== twDate()) state.alertFired = { date: twDate(), keys: [] };
-    return state.alertFired.keys;
+    return state.alertFired.keys.includes(key);
   }
-  const firedToday = (key, car) => firedList().includes(key + '|' + car.key);
-  const firedCount = (key) => firedList().filter((k) => k.startsWith(key + '|')).length;
 
   // 點 p 到線段 a–b 的距離(公尺)。車子每 30 秒才回報一次,用線段才不會「跳過」站點。
   function distToSegment(p, a, b) {
@@ -1349,6 +1347,7 @@
     const before = CFG.alertBeforeMinutes ?? 45, after = CFG.alertAfterMinutes ?? 90, radius = CFG.alertRadiusMeters ?? 80;
     if (state.alerts.on) {
       for (const key of state.alerts.keys) {
+        if (firedToday(key)) continue;
         const hit = alertStop(key);
         if (!hit || !hasCoord(hit.st) || !officialDays(hit.o).includes(day)) continue;
         const t = toMin(hit.st[0]);
@@ -1356,13 +1355,13 @@
         const stop = { lat: hit.st[2], lng: hit.st[3] };
         const entry = state.cars.get(hit.o.townId);
         for (const car of (entry ? entry.list : [])) {
-          if (!car.hasPos || freshness(car) === 'dead' || firedToday(key, car)) continue;
+          if (!car.hasPos || freshness(car) === 'dead') continue;
           const prev = lastPos.get(car.key);
           const moved = prev ? haversine(prev, car) : 0;
           if (!isMoving(car) && moved < 20) continue; // 停著沒動的車不算
           const usable = prev && car.time - prev.t < 5 * 60e3 && moved < 2500;
           const d = usable ? distToSegment(stop, prev, car) : haversine(stop, car);
-          if (d <= radius) fireAlert(key, hit, car);
+          if (d <= radius) { fireAlert(key, hit, car); break; }
         }
       }
     }
@@ -1522,13 +1521,13 @@
   }
 
   function fireAlert(key, hit, car) {
-    firedList().push(key + '|' + car.key);
+    state.alertFired.keys.push(key);
     LS.set('gt.alertFired', state.alertFired);
     const recycle = car.kind === 'recycle';
     const title = `${recycle ? '回收車' : '垃圾車'}到 ${hit.st[1]} 了`;
     const body = `${hit.o.name}・表定 ${hit.st[0]}・${car.style} ${car.plate}・現在 ${twNow().hhmm}`;
     showAlarm(title, body, stopClips(hit.st[1], recycle), title.replace(/\s+/g, ''));
-    systemNotify(title, body, key + '|' + car.key);
+    systemNotify(title, body, key);
     renderAlerts();
   }
 
@@ -1560,7 +1559,7 @@
       const hit = alertStop(key);
       if (!hit) return `<li><span>${esc(key)}(資料裡找不到這個站)</span><button type="button" class="btn ghost" data-alert-del="${esc(key)}">移除</button></li>`;
       const today = officialDays(hit.o).includes(day);
-      const stateText = !hasCoord(hit.st) ? '這個站沒有座標,無法判斷' : firedCount(key) ? `今天已提醒 ${firedCount(key)} 次` : today ? '今天等待中' : '今天沒收運';
+      const stateText = !hasCoord(hit.st) ? '這個站沒有座標,無法判斷' : firedToday(key) ? '今天已提醒' : today ? '今天等待中' : '今天沒收運';
       return `<li><span><b>${esc(hit.st[1])}</b>・${esc(hit.o.name)}・表定 ${esc(hit.st[0])}<small>${stateText}</small></span>
         <button type="button" class="btn ghost" data-alert-del="${esc(key)}">移除</button></li>`;
     }).join('');
