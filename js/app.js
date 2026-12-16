@@ -1575,7 +1575,14 @@
           : '這個瀏覽器無法保持螢幕常亮,請自己別讓螢幕關掉。')
         + (perm === 'granted' ? '' : perm === 'denied' ? '系統通知被封鎖,只會在頁面上響鈴。' : perm === 'unsupported' ? '這個瀏覽器不支援系統通知,只會在頁面上響鈴。' : '');
     const { day } = twNow();
-    const items = state.alerts.keys.map((key) => {
+    // 依路線、再依站點在路線上的順序排,新加的站才不會排到最後
+    const orderOf = (key) => {
+      const [oid, name] = key.split('|');
+      const oi = OFFICIAL.findIndex((x) => x.id === oid);
+      const si = oi < 0 ? -1 : (OFFICIAL[oi].stops || []).findIndex((st) => st[1] === name);
+      return oi < 0 || si < 0 ? 1e9 : oi * 1e5 + si;
+    };
+    const items = state.alerts.keys.slice().sort((a, b) => orderOf(a) - orderOf(b)).map((key) => {
       const hit = alertStop(key);
       if (!hit) return `<li><span>${esc(key)}(資料裡找不到這個站)</span><button type="button" class="btn ghost" data-alert-del="${esc(key)}">移除</button></li>`;
       const today = officialDays(hit.o).includes(day);
