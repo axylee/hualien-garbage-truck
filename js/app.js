@@ -1324,10 +1324,14 @@
     const st = o && o.stops && o.stops.find((s) => s[1] === name);
     return st ? { o, st } : null;
   }
-  function firedToday(key) {
+  // 已提醒過的記錄是「站|車」:同一站每台車各提醒一次。
+  // 不鎖定某一台車,是因為垃圾車的 GPS 有時整趟卡住,這時至少還有跟著跑的回收車會觸發。
+  function firedList() {
     if (state.alertFired.date !== twDate()) state.alertFired = { date: twDate(), keys: [] };
-    return state.alertFired.keys.includes(key);
+    return state.alertFired.keys;
   }
+  const firedToday = (key, car) => firedList().includes(key + '|' + car.key);
+  const firedCount = (key) => firedList().filter((k) => k.startsWith(key + '|')).length;
 
   // 點 p 到線段 a–b 的距離(公尺)。車子每 30 秒才回報一次,用線段才不會「跳過」站點。
   function distToSegment(p, a, b) {
@@ -1345,7 +1349,6 @@
     const before = CFG.alertBeforeMinutes ?? 45, after = CFG.alertAfterMinutes ?? 90, radius = CFG.alertRadiusMeters ?? 80;
     if (state.alerts.on) {
       for (const key of state.alerts.keys) {
-        if (firedToday(key)) continue;
         const hit = alertStop(key);
         if (!hit || !hasCoord(hit.st) || !officialDays(hit.o).includes(day)) continue;
         const t = toMin(hit.st[0]);
@@ -1353,13 +1356,13 @@
         const stop = { lat: hit.st[2], lng: hit.st[3] };
         const entry = state.cars.get(hit.o.townId);
         for (const car of (entry ? entry.list : [])) {
-          if (!car.hasPos || freshness(car) === 'dead') continue;
+          if (!car.hasPos || freshness(car) === 'dead' || firedToday(key, car)) continue;
           const prev = lastPos.get(car.key);
           const moved = prev ? haversine(prev, car) : 0;
           if (!isMoving(car) && moved < 20) continue; // 停著沒動的車不算
           const usable = prev && car.time - prev.t < 5 * 60e3 && moved < 2500;
           const d = usable ? distToSegment(stop, prev, car) : haversine(stop, car);
-          if (d <= radius) { fireAlert(key, hit, car); break; }
+          if (d <= radius) fireAlert(key, hit, car);
         }
       }
     }
@@ -1378,7 +1381,8 @@
   // 預錄語音(audio/voice.wav)裡每一段的 [開始秒數, 長度]。iPhone 的網頁朗讀功能在加到主畫面的 App 裡不可靠,所以用錄好的。
   const VOICE = { prefix: [0, 1.394], suffix: [1.444, 0.26], generic: [1.754, 1.38], test: [3.184, 0.569],
     d0: [3.804, 0.356], d1: [4.21, 0.281], d2: [4.541, 0.208], d3: [4.799, 0.392], d4: [5.242, 0.358],
-    d5: [5.649, 0.256], d6: [5.955, 0.255], d7: [6.26, 0.342], d8: [6.652, 0.299], d9: [7.002, 0.262] };
+    d5: [5.649, 0.256], d6: [5.955, 0.255], d7: [6.26, 0.342], d8: [6.652, 0.299], d9: [7.002, 0.262],
+    prefixR: [7.313, 1.385], genericR: [8.748, 1.373] };
   let voiceBuf = null, voiceLoading = null, audioOut = null;
   function loadVoice() {
     if (voiceBuf || voiceLoading) return voiceLoading;
@@ -1451,9 +1455,9 @@
     });
   }
   // 站名 → 要唸的語音片段。「節點 90」唸成「垃圾車到節點九零了」,其他站名唸「垃圾車到站了」。
-  function stopClips(name) {
+  function stopClips(name, recycle) {
     const m = /^節點\s*(\d+)$/.exec(name);
-    return m ? ['prefix', ...[...m[1]].map((d) => 'd' + d), 'suffix'] : ['generic'];
+    return m ? [recycle ? 'prefixR' : 'prefix', ...[...m[1]].map((d) => 'd' + d), 'suffix'] : [recycle ? 'genericR' : 'generic'];
   }
 
   let voiceReady = false;
@@ -1518,12 +1522,13 @@
   }
 
   function fireAlert(key, hit, car) {
-    state.alertFired.keys.push(key);
+    firedList().push(key + '|' + car.key);
     LS.set('gt.alertFired', state.alertFired);
-    const title = `垃圾車到 ${hit.st[1]} 了`;
+    const recycle = car.kind === 'recycle';
+    const title = `${recycle ? '回收車' : '垃圾車'}到 ${hit.st[1]} 了`;
     const body = `${hit.o.name}・表定 ${hit.st[0]}・${car.style} ${car.plate}・現在 ${twNow().hhmm}`;
-    showAlarm(title, body, stopClips(hit.st[1]), `垃圾車到${hit.st[1].replace(/\s+/g, '')}了`);
-    systemNotify(title, body, key);
+    showAlarm(title, body, stopClips(hit.st[1], recycle), title.replace(/\s+/g, ''));
+    systemNotify(title, body, key + '|' + car.key);
     renderAlerts();
   }
 
@@ -1555,7 +1560,7 @@
       const hit = alertStop(key);
       if (!hit) return `<li><span>${esc(key)}(資料裡找不到這個站)</span><button type="button" class="btn ghost" data-alert-del="${esc(key)}">移除</button></li>`;
       const today = officialDays(hit.o).includes(day);
-      const stateText = !hasCoord(hit.st) ? '這個站沒有座標,無法判斷' : firedToday(key) ? '今天已提醒' : today ? '今天等待中' : '今天沒收運';
+      const stateText = !hasCoord(hit.st) ? '這個站沒有座標,無法判斷' : firedCount(key) ? `今天已提醒 ${firedCount(key)} 次` : today ? '今天等待中' : '今天沒收運';
       return `<li><span><b>${esc(hit.st[1])}</b>・${esc(hit.o.name)}・表定 ${esc(hit.st[0])}<small>${stateText}</small></span>
         <button type="button" class="btn ghost" data-alert-del="${esc(key)}">移除</button></li>`;
     }).join('');
