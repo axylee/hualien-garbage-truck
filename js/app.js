@@ -1537,16 +1537,9 @@
     LS.set('gt.alertFired', state.alertFired);
     const recycle = car.kind === 'recycle';
     const title = `${recycle ? '回收車' : '垃圾車'}到 ${hit.st[1]} 了`;
-    let body = `${hit.o.name}・表定 ${hit.st[0]}・${car.style} ${car.plate}・現在 ${twNow().hhmm}`;
-    const clips = stopClips(hit.st[1], recycle);
-    let say = title.replace(/\s+/g, '');
-    const min = (CFG.alertEtaMinutes || {})[key];
-    if (min) { // 預估幾分鐘後到家
-      body = `大約 ${min} 分鐘後到家・${body}`;
-      say += `,大約${min}分鐘後到家`;
-      clips.push('about', ...(min === 10 ? ['ten'] : [...String(min)].map((d) => 'd' + d)), 'minHome');
-    }
-    showAlarm(title, body, clips, say);
+    const body = `${hit.o.name}・表定 ${hit.st[0]}・${car.style} ${car.plate}・現在 ${twNow().hhmm}`;
+    const t = withEta(key, body, stopClips(hit.st[1], recycle), title.replace(/\s+/g, ''));
+    showAlarm(title, t.body, t.clips, t.say);
     systemNotify(title, body, key);
     renderAlerts();
   }
@@ -1613,8 +1606,21 @@
     await syncWakeLock();
     schedule();
   });
+  // 把「大約幾分鐘後到家」加到提醒的文字與語音上(真的提醒和測試提醒共用)
+  function withEta(key, body, clips, say) {
+    const min = (CFG.alertEtaMinutes || {})[key];
+    if (!min) return { body, clips, say };
+    return {
+      body: `大約 ${min} 分鐘後到家・${body}`,
+      say: `${say},大約${min}分鐘後到家`,
+      clips: [...clips, 'about', ...(min === 10 ? ['ten'] : [...String(min)].map((d) => 'd' + d)), 'minHome'],
+    };
+  }
   $('#btn-alert-test').addEventListener('click', () => {
-    showAlarm('測試:垃圾車到 節點 90 了', '這是測試提醒。實際提醒長這樣,會一直響鈴並朗讀,直到你按「知道了」。', ['test', ...stopClips('節點 90')], '測試,垃圾車到節點90了');
+    // 測試提醒的內容跟真的一樣,包含預估到家時間(用節點 90 當例子)
+    const t = withEta('wr-south|節點 90', '這是測試提醒。實際提醒長這樣,會一直響鈴並朗讀,直到你按「知道了」。',
+      ['test', ...stopClips('節點 90')], '測試,垃圾車到節點90了');
+    showAlarm('測試:垃圾車到 節點 90 了', t.body, t.clips, t.say);
     systemNotify('測試:垃圾車到 節點 90 了', '這是測試提醒。', 'test');
   });
   $('#btn-alert-reset').addEventListener('click', () => {
