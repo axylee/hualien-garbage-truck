@@ -418,13 +418,14 @@
       const offDay = !today;
       const dayText = line.days ? line.days.map((d) => WEEKDAYS[d]).join('、') : '不明';
       if (line.trackId != null) {
-        const track = state.tracks.get(line.trackId);
+        const fixed = fixedTrack(line.trackId);
+        const track = fixed || state.tracks.get(line.trackId);
         if (Array.isArray(track) && track.length > 1) {
           const path = L.polyline(track, { color, weight: offDay ? 3 : 4, opacity: offDay ? 0.5 : 0.6, dashArray: offDay ? '6 8' : null });
           path.bindPopup(`<div class="pop"><h2>${esc(line.name)}</h2>
             <dl><dt>鄉鎮</dt><dd>${esc(town.name)}</dd><dt>收運日</dt><dd>${esc(dayText)}${offDay ? '(今天沒有)' : ''}</dd>
             <dt>時段</dt><dd>${esc(line.time || '不明')}</dd><dt>車輛</dt><dd>${esc(line.plate || '未指定')}</dd></dl>
-            <p class="pop-hint">這條線是樂圾通記錄的行車軌跡。</p></div>`);
+            <p class="pop-hint">${fixed ? '這條線是實際行車軌跡校正到道路後的路線。' : '這條線是樂圾通記錄的行車軌跡。'}</p></div>`);
           path.addTo(stopLayer);
         } else if (track === undefined) {
           loadTrack({ id: line.trackId });
@@ -455,6 +456,12 @@
         });
       }
     }
+  }
+
+  // 校正後的路線(js/tracks.js):有的話直接用,不向樂圾通要規劃路線
+  function fixedTrack(trackId) {
+    const o = (window.OFFICIAL_ROUTES || []).find((x) => x.eupRouteIds && String(x.eupRouteIds[0]) === String(trackId));
+    return (o && window.OFFICIAL_TRACKS && window.OFFICIAL_TRACKS[o.id]) || null;
   }
 
   async function loadTrack(route) {
