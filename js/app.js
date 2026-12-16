@@ -1311,6 +1311,17 @@
   state.alerts = Object.assign({ on: false, keys: (CFG.defaultAlerts || []).slice() }, LS.get('gt.alerts', {}));
   state.alertFired = LS.get('gt.alertFired', { date: '', keys: [] });
   const saveAlerts = () => LS.set('gt.alerts', state.alerts);
+  { // 補上後來才加進預設的提醒站(CFG.addedAlerts),每一批只補一次
+    const done = LS.get('gt.alertsAdded', []);
+    let changed = false;
+    for (const [tag, keys] of Object.entries(CFG.addedAlerts || {})) {
+      if (done.includes(tag)) continue;
+      for (const k of keys) if (!state.alerts.keys.includes(k)) state.alerts.keys.push(k);
+      done.push(tag);
+      changed = true;
+    }
+    if (changed) { saveAlerts(); LS.set('gt.alertsAdded', done); }
+  }
   const twDate = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
   const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
   const lastPos = new Map(); // car.key -> { lat, lng, t }:上一次更新時的位置
@@ -1381,7 +1392,8 @@
   const VOICE = { prefix: [0, 1.394], suffix: [1.444, 0.26], generic: [1.754, 1.38], test: [3.184, 0.569],
     d0: [3.804, 0.356], d1: [4.21, 0.281], d2: [4.541, 0.208], d3: [4.799, 0.392], d4: [5.242, 0.358],
     d5: [5.649, 0.256], d6: [5.955, 0.255], d7: [6.26, 0.342], d8: [6.652, 0.299], d9: [7.002, 0.262],
-    prefixR: [7.313, 1.385], genericR: [8.748, 1.373] };
+    prefixR: [7.313, 1.385], genericR: [8.748, 1.373],
+    about: [10.17, 0.541], minHome: [10.762, 1.284], ten: [12.095, 0.346] };
   let voiceBuf = null, voiceLoading = null, audioOut = null;
   function loadVoice() {
     if (voiceBuf || voiceLoading) return voiceLoading;
@@ -1525,8 +1537,16 @@
     LS.set('gt.alertFired', state.alertFired);
     const recycle = car.kind === 'recycle';
     const title = `${recycle ? '回收車' : '垃圾車'}到 ${hit.st[1]} 了`;
-    const body = `${hit.o.name}・表定 ${hit.st[0]}・${car.style} ${car.plate}・現在 ${twNow().hhmm}`;
-    showAlarm(title, body, stopClips(hit.st[1], recycle), title.replace(/\s+/g, ''));
+    let body = `${hit.o.name}・表定 ${hit.st[0]}・${car.style} ${car.plate}・現在 ${twNow().hhmm}`;
+    const clips = stopClips(hit.st[1], recycle);
+    let say = title.replace(/\s+/g, '');
+    const min = (CFG.alertEtaMinutes || {})[key];
+    if (min) { // 預估幾分鐘後到家
+      body = `大約 ${min} 分鐘後到家・${body}`;
+      say += `,大約${min}分鐘後到家`;
+      clips.push('about', ...(min === 10 ? ['ten'] : [...String(min)].map((d) => 'd' + d)), 'minHome');
+    }
+    showAlarm(title, body, clips, say);
     systemNotify(title, body, key);
     renderAlerts();
   }

@@ -2,7 +2,7 @@
 印出來的表要貼到 js/app.js 的 VOICE。用法:python tools/pack_voice.py <放 wav 的資料夾> audio/voice.wav"""
 import array, json, os, sys, wave
 src, out = sys.argv[1], sys.argv[2]
-order = ['prefix', 'suffix', 'generic', 'test'] + ['d%d' % i for i in range(10)] + ['prefixR', 'genericR']
+order = ['prefix', 'suffix', 'generic', 'test'] + ['d%d' % i for i in range(10)] + ['prefixR', 'genericR', 'about', 'minHome', 'ten']
 data, sprite = array.array('h'), {}
 for k in order:
     w = wave.open(os.path.join(src, k + '.wav'))
