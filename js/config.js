@@ -65,7 +65,9 @@ window.APP_CONFIG = {
   alertAfterMinutes: 90,
 
   // 樂圾通的資料實測:引擎發動的車每 15 秒回報一次,熄火的車每 10 分鐘一次。比這更密只會拿到重複的資料。
-  idleRefreshSeconds: 600, // 沒有車在跑、也不在任何路線的表定時段內時,放慢到這個間隔
+  idleRefreshSeconds: 600, // 不在任何路線的表定時段內時(即使有車發動),放慢到這個間隔
+  pollBeforeMinutes: 45, // 表定第一站前幾分鐘開始用正常頻率
+  pollAfterMinutes: 60,  // 表定最後一站後幾分鐘才放慢
   refreshSeconds: 15,   // 即時位置更新間隔
   requestTimeoutSeconds: 15,
   staleMinutes: 5,       // 最後回報超過這個時間 → 標示「訊號延遲」

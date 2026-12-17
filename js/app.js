@@ -619,7 +619,7 @@
     else if (state.loading) el.status.textContent = `更新中…(上次 ${clock(state.lastOk)})`;
     else if (state.lastOk) {
       const sec = pollSeconds();
-      el.status.textContent = `上次更新 ${clock(state.lastOk)}・` + (sec > CFG.refreshSeconds ? `無車行駛,每 ${sec >= 120 ? Math.round(sec / 60) + ' 分鐘' : sec + ' 秒'}更新` : `每 ${sec} 秒更新`)
+      el.status.textContent = `上次更新 ${clock(state.lastOk)}・` + (sec > CFG.refreshSeconds ? `非收運時段,每 ${sec >= 120 ? Math.round(sec / 60) + ' 分鐘' : sec + ' 秒'}更新` : `每 ${sec} 秒更新`)
         + (state.alerts && state.alerts.on ? '・🔔' : '');
     }
     else el.status.textContent = '尚未取得資料';
@@ -718,11 +718,13 @@
     }
   }
 
-  // 有車在跑、或現在落在任何一條路線的表定時段(提前 15 分鐘)內 → 正常頻率;
-  // 其餘時間(車都熄火停在車庫)放慢,減少對樂圾通伺服器的請求。
+  // 只有現在落在某條路線當天的表定時段(提前 pollBeforeMinutes、延後 pollAfterMinutes)內才用正常頻率;
+  // 其餘時間即使有車發動(去倒垃圾、送回收、保養)也放慢,減少對樂圾通伺服器的請求。
   function pollSeconds() {
     const idle = CFG.idleRefreshSeconds || CFG.refreshSeconds;
-    if (idle <= CFG.refreshSeconds || allCars().some(isMoving)) return CFG.refreshSeconds;
+    if (idle <= CFG.refreshSeconds) return CFG.refreshSeconds;
+    const before = CFG.pollBeforeMinutes == null ? 15 : CFG.pollBeforeMinutes;
+    const after = CFG.pollAfterMinutes || 0;
     const { day, hhmm } = twNow();
     const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
     const now = toMin(hhmm);
@@ -730,7 +732,7 @@
       const [start, end] = (l.time || '').split('–');
       if (!start || !end) continue;
       if (l.days && !l.days.includes(day)) continue;
-      if (now >= toMin(start) - 15 && now <= toMin(end)) return CFG.refreshSeconds;
+      if (now >= toMin(start) - before && now <= toMin(end) + after) return CFG.refreshSeconds;
     }
     return idle;
   }
