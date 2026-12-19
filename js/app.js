@@ -270,7 +270,20 @@
     el.classList.toggle('z-lt-15', z < 15);
     el.classList.toggle('hide-times', !state.filters.showTimes);
   }
+  // 站點圓點跟著縮放:拉遠變小,拉近變大
+  function stopStyle(z) {
+    if (z >= 16) return { radius: 6, weight: 3 };
+    if (z >= 15) return { radius: 5, weight: 2.5 };
+    if (z >= 14) return { radius: 4, weight: 2 };
+    if (z >= 13) return { radius: 3, weight: 1.5 };
+    return { radius: 2, weight: 1 };
+  }
+  function resizeStops() {
+    const st = stopStyle(map.getZoom());
+    stopLayer.eachLayer((l) => { if (l.options && l.options.isStop) l.setStyle(st).setRadius(st.radius); });
+  }
   map.on('zoomend', syncZoomClass);
+  map.on('zoomend', resizeStops);
   syncZoomClass();
 
   // 右上角按鈕:我的位置、顯示全部車輛
@@ -403,7 +416,8 @@
   }
 
   function stopMarker(lat, lng, time, color, dim) {
-    const marker = L.circleMarker([lat, lng], { radius: 6, color, weight: 3, fillColor: '#fff', fillOpacity: 1, opacity: dim ? 0.5 : 1 });
+    const st = stopStyle(map.getZoom());
+    const marker = L.circleMarker([lat, lng], { radius: st.radius, color, weight: st.weight, fillColor: '#fff', fillOpacity: 1, opacity: dim ? 0.5 : 1, isStop: true });
     marker.bindTooltip(time, { permanent: true, direction: 'right', offset: [7, 0], className: 'stop-tip', opacity: dim ? 0.6 : 1 });
     return marker;
   }
