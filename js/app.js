@@ -1440,6 +1440,31 @@
     }
     return audioOut;
   }
+  // 在使用者點擊時呼叫:音訊不是 running 就整個重建。iPhone 的音訊被別的 App、來電、鎖螢幕打斷後
+  // (interrupted),resume() 常常永遠不會成功,只有在點擊當下重建一個新的才會恢復。
+  function wakeAudio() {
+    try {
+      ensureAudio();
+      if (audioCtx.state === 'running') return;
+      if (audioCtx.state !== 'suspended') { // interrupted / closed
+        try { audioCtx.close(); } catch { /* 忽略 */ }
+        audioCtx = null; audioOut = null;
+        ensureAudio();
+      }
+      audioCtx.resume().catch(() => {});
+    } catch { /* 忽略 */ }
+  }
+  // App 開著、提醒開啟時,每 20 秒送出一小段靜音,避免 iPhone 閒置太久把音訊收起來
+  setInterval(() => {
+    if (!state.alerts.on || document.hidden || !audioCtx) return;
+    try {
+      if (audioCtx.state !== 'running') { audioCtx.resume().catch(() => {}); return; }
+      const src = audioCtx.createBufferSource();
+      src.buffer = audioCtx.createBuffer(1, 1, audioCtx.sampleRate);
+      src.connect(audioCtx.destination);
+      src.start();
+    } catch { /* 忽略 */ }
+  }, 20000);
   // iPhone 會在兩次響鈴之間把音訊暫停(suspended / interrupted),要等恢復後再排聲音
   function withAudio(fn) {
     try {
@@ -1649,6 +1674,7 @@
     };
   }
   $('#btn-alert-test').addEventListener('click', () => {
+    wakeAudio(); unlockVoice();
     // 測試提醒的內容跟真的一樣,包含預估到家時間(用節點 90 當例子)
     const t = withEta('wr-south|節點 90', '這是測試提醒。實際提醒長這樣,會一直響鈴並朗讀,直到你按「知道了」。',
       ['test', ...stopClips('節點 90')], '測試,垃圾車到節點90了');
@@ -1672,7 +1698,7 @@
   // 重新整理頁面後音訊需要再一次使用者互動才能發聲
   document.addEventListener('pointerdown', () => {
     if (state.alerts.on) {
-      try { if (ensureAudio().state !== 'running') audioCtx.resume(); } catch { /* 忽略 */ }
+      wakeAudio();
       unlockVoice();
     }
     // iPhone 重新開啟 App 後,要有一次點擊才允許保持螢幕常亮
