@@ -1408,14 +1408,26 @@
     d5: [5.649, 0.256], d6: [5.955, 0.255], d7: [6.26, 0.342], d8: [6.652, 0.299], d9: [7.002, 0.262],
     prefixR: [7.313, 1.385], genericR: [8.748, 1.373],
     about: [10.17, 0.541], minHome: [10.762, 1.284], ten: [12.095, 0.346] };
-  let voiceBuf = null, voiceLoading = null, audioOut = null;
+  let voiceBuf = null, voiceLoading = null, audioOut = null, voiceErr = '';
   function loadVoice() {
-    if (voiceBuf || voiceLoading) return voiceLoading;
-    voiceLoading = fetch('audio/voice.wav').then((r) => r.arrayBuffer())
-      .then((ab) => new Promise((ok, no) => ensureAudio().decodeAudioData(ab, ok, no)))
-      .then((buf) => { voiceBuf = buf; })
-      .catch(() => { voiceLoading = null; });
+    if (voiceBuf || voiceLoading) return voiceLoading || Promise.resolve();
+    voiceLoading = fetch('audio/voice.wav', { cache: 'no-cache' })
+      .then((r) => { if (!r.ok) throw new Error('下載失敗 ' + r.status); return r.arrayBuffer(); })
+      .then((ab) => new Promise((ok, no) => {
+        // 有的 iPhone 版本只回呼、有的只回 Promise,兩種都接
+        const p = ensureAudio().decodeAudioData(ab, ok, (e) => no(e || new Error('解碼失敗')));
+        if (p && p.then) p.then(ok, no);
+      }))
+      .then((buf) => { voiceBuf = buf; voiceErr = ''; })
+      .catch((e) => { voiceErr = (e && (e.message || e.name)) || '未知錯誤'; })
+      .finally(() => { voiceLoading = null; });
     return voiceLoading;
+  }
+  // 提醒視窗下方的小字:語音有沒有載好、音訊狀態,手機上沒聲音時方便判斷原因
+  function audioDiag() {
+    const el = $('#alarm-diag');
+    if (!el) return;
+    el.textContent = `語音:${voiceBuf ? '已載入' : voiceErr ? '載入失敗(' + voiceErr + ')' : '載入中'}・音訊:${audioCtx ? audioCtx.state : '未啟動'}`;
   }
   function output() {
     if (!audioOut) { // 飽和器:把聲音推到喇叭能出的最大音量(小聲的部分放大約 4 倍,大聲的部分壓平)
@@ -1511,12 +1523,18 @@
     alarmSay.push({ clips, text: text || title });
     clearTimeout(alarmTimer);
     loadVoice();
+    audioDiag();
     // 電話鈴兩聲 → 唸出哪一站 → 停一下,一直重複到按下「知道了」
     const ring = () => {
       const ringLen = phoneRing(2);
       if (navigator.vibrate) navigator.vibrate([400, 200, 400, 500, 400, 200, 400]);
-      alarmTimer = setTimeout(() => {
+      alarmTimer = setTimeout(async () => {
         let len;
+        if (!voiceBuf) { // 還沒載好就再載一次,最多等 3 秒
+          await Promise.race([loadVoice(), new Promise((r) => setTimeout(r, 3000))]);
+          if (!alarmSay.length) return; // 等的時候已經按了「知道了」
+        }
+        audioDiag();
         if (voiceBuf) {
           const clips = alarmSay.flatMap((x) => x.clips);
           playClips(clips); len = clipsLen(clips);
