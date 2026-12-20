@@ -489,7 +489,7 @@
           path.bindPopup(`<div class="pop"><h2>${esc(line.name)}</h2>
             <dl><dt>鄉鎮</dt><dd>${esc(town.name)}</dd><dt>收運日</dt><dd>${esc(dayText)}${offDay ? '(今天沒有)' : ''}</dd>
             <dt>時段</dt><dd>${esc(line.time || '不明')}</dd><dt>車輛</dt><dd>${esc(line.plate || '未指定')}</dd></dl>
-            <p class="pop-hint">${fixed ? '這條線是實際行車軌跡校正到道路後的路線。' : '這條線是樂圾通記錄的行車軌跡。'}</p></div>`);
+            ${fixed ? '' : '<p class="pop-hint">這條線是樂圾通記錄的行車軌跡。</p>'}</div>`);
           path.addTo(stopLayer);
           if (fixed) arrowSources.push({ lines: Array.isArray(fixed[0][0]) ? fixed : [fixed], color, dim: offDay });
         } else if (track === undefined) {
@@ -515,7 +515,7 @@
           const marker = stopMarker(st[2], st[3], st[0], color, offDay || st[0] < hhmm);
           marker.bindPopup(`<div class="pop"><h2>${esc(st[0])}</h2><div>${esc(st[1])}</div>
             <dl><dt>路線</dt><dd>${esc(o.name)}</dd><dt>鄉鎮</dt><dd>${esc(town.name)}</dd><dt>收運日</dt><dd>${esc(dayText)}${offDay ? '(今天沒有)' : ''}</dd></dl>
-            <p class="pop-hint">${o.calibrated ? '位置已依實際行車軌跡校正到路線上。' : '位置由公所路線圖推算,可能有數十公尺誤差。'}</p></div>`);
+            ${o.calibrated ? '' : '<p class="pop-hint">位置由公所路線圖推算,可能有數十公尺誤差。</p>'}</div>`);
           marker.addTo(stopLayer);
           stopMarkers.set(`off:${o.id}:${i}`, marker);
         });
