@@ -257,7 +257,12 @@
     : { padding: [36, 36] });
   map.fitBounds(CFG.defaultBounds, mqMobile.matches ? { paddingTopLeft: [0, 70], paddingBottomRight: [0, 112] } : {});
 
+  // 圖層順序:路線線條 < 方向箭頭 < 站點圓點
+  map.createPane('arrows').style.zIndex = 410;
+  map.createPane('stops').style.zIndex = 420;
   const stopLayer = L.layerGroup().addTo(map);
+  const arrowLayer = L.layerGroup().addTo(map);
+  let arrowSources = []; // [{ lines, color, dim }]
   const carLayer = L.layerGroup().addTo(map);
   const carMarkers = new Map();  // car.key -> marker
   const stopMarkers = new Map(); // point id -> marker
@@ -282,8 +287,52 @@
     const st = stopStyle(map.getZoom());
     stopLayer.eachLayer((l) => { if (l.options && l.options.isStop) l.setStyle(st).setRadius(st.radius); });
   }
+  // 路線方向箭頭:畫面上大約每 ARROW_GAP 像素一個,大小跟著縮放
+  const ARROW_GAP = 110;
+  function arrowSize(z) {
+    if (z >= 17) return 16;
+    if (z >= 16) return 14;
+    if (z >= 15) return 12;
+    if (z >= 14) return 10;
+    if (z >= 13) return 8;
+    return 7;
+  }
+  function drawArrows() {
+    arrowLayer.clearLayers();
+    const z = map.getZoom();
+    const size = arrowSize(z);
+    const bounds = map.getBounds().pad(0.2);
+    for (const { lines, color, dim } of arrowSources) {
+      for (const line of lines) {
+        let acc = ARROW_GAP / 2;
+        for (let i = 1; i < line.length; i++) {
+          const a = map.project(line[i - 1], z), b = map.project(line[i], z);
+          const len = a.distanceTo(b);
+          if (!len) continue;
+          let t = ARROW_GAP - acc;
+          while (t <= len) {
+            const p = a.add(b.subtract(a).multiplyBy(t / len));
+            const ll = map.unproject(p, z);
+            if (bounds.contains(ll)) {
+              const ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+              L.marker(ll, {
+                pane: 'arrows', interactive: false, keyboard: false,
+                icon: L.divIcon({
+                  className: 'track-arrow', iconSize: [size, size],
+                  html: `<svg viewBox="0 0 10 10" width="${size}" height="${size}" style="transform:rotate(${ang.toFixed(0)}deg);opacity:${dim ? 0.5 : 0.95}"><path d="M1 1.5 L9 5 L1 8.5 L3 5 Z" fill="${color}" stroke="#fff" stroke-width="1" stroke-linejoin="round"/></svg>`,
+                }),
+              }).addTo(arrowLayer);
+            }
+            t += ARROW_GAP;
+          }
+          acc = len - (t - ARROW_GAP);
+        }
+      }
+    }
+  }
   map.on('zoomend', syncZoomClass);
   map.on('zoomend', resizeStops);
+  map.on('zoomend moveend', drawArrows);
   syncZoomClass();
 
   // 右上角按鈕:我的位置、顯示全部車輛
@@ -417,7 +466,7 @@
 
   function stopMarker(lat, lng, time, color, dim) {
     const st = stopStyle(map.getZoom());
-    const marker = L.circleMarker([lat, lng], { radius: st.radius, color, weight: st.weight, fillColor: '#fff', fillOpacity: 1, opacity: dim ? 0.5 : 1, isStop: true });
+    const marker = L.circleMarker([lat, lng], { radius: st.radius, color, weight: st.weight, fillColor: '#fff', fillOpacity: 1, opacity: dim ? 0.5 : 1, isStop: true, pane: 'stops' });
     marker.bindTooltip(time, { permanent: true, direction: 'right', offset: [7, 0], className: 'stop-tip', opacity: dim ? 0.6 : 1 });
     return marker;
   }
@@ -425,6 +474,7 @@
   function renderStops() {
     stopLayer.clearLayers();
     stopMarkers.clear();
+    arrowSources = [];
     const { day, hhmm } = twNow();
     for (const { line, today, color } of shownLines()) {
       const town = TOWN_BY_ID.get(line.townId);
@@ -441,6 +491,7 @@
             <dt>時段</dt><dd>${esc(line.time || '不明')}</dd><dt>車輛</dt><dd>${esc(line.plate || '未指定')}</dd></dl>
             <p class="pop-hint">${fixed ? '這條線是實際行車軌跡校正到道路後的路線。' : '這條線是樂圾通記錄的行車軌跡。'}</p></div>`);
           path.addTo(stopLayer);
+          if (fixed) arrowSources.push({ lines: Array.isArray(fixed[0][0]) ? fixed : [fixed], color, dim: offDay });
         } else if (track === undefined) {
           loadTrack({ id: line.trackId });
         }
@@ -470,6 +521,7 @@
         });
       }
     }
+    drawArrows();
   }
 
   // 校正後的路線(js/tracks.js):有的話直接用,不向樂圾通要規劃路線
