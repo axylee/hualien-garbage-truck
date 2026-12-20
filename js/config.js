@@ -59,7 +59,7 @@ window.APP_CONFIG = {
   addedAlerts: { '2026-12-16': ['wr-south|節點 84'] },
   // 提醒時顯示、唸出「大約幾分鐘後到家」(整數分鐘)。數字是 2026-12-11~15 實測:
   // 最先經過的車從進入這一站的範圍,到進入家門口那一站範圍的時間。
-  alertEtaMinutes: { 'wr-south|節點 84': 10, 'wr-south|節點 90': 4, 'wr-south|節點 91': 3, 'wr-south|節點 95': 2 },
+  alertEtaMinutes: { 'wr-south|節點 84': 10, 'wr-south|節點 90': 4, 'wr-south|節點 91': 3, 'wr-south|節點 95': 1 },
   alertRadiusMeters: 80,    // 車子的行進路徑離站點多近算「經過」
   alertBeforeMinutes: 45,   // 只在表定時間前這麼久 ~ 後這麼久之間判斷
   alertAfterMinutes: 90,
